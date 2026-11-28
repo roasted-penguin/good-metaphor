@@ -1273,6 +1273,8 @@ test('로그인 시 피드백 전부 지우기 → feedbackBoosts도 비워진�
 });
 
 test('로그인 시 500건 상한으로 오래된 👎가 밀려나면 feedbackBoosts도 풀린다 (T-130)', async ({ ext }) => {
+  // 👍도 문장 벡터를 남기므로(T-234) 497건을 넣는 데 시간이 더 걸린다
+  test.setTimeout(180000);
   const { send, page } = ext;
   await send({ type: 'auth:login', nickname: '테스터' });
   for (const sentence of DOWN_SENTENCES) await send({ type: 'feedback', record: { sentence, nodeId: 'meso', tagId: null, vote: 'down' } });
