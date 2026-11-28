@@ -1273,8 +1273,6 @@ test('로그인 시 피드백 전부 지우기 → feedbackBoosts도 비워진�
 });
 
 test('로그인 시 500건 상한으로 오래된 👎가 밀려나면 feedbackBoosts도 풀린다 (T-130)', async ({ ext }) => {
-  // 👍도 문장 벡터를 남기므로(T-234) 497건을 넣는 데 시간이 더 걸린다
-  test.setTimeout(180000);
   const { send, page } = ext;
   await send({ type: 'auth:login', nickname: '테스터' });
   for (const sentence of DOWN_SENTENCES) await send({ type: 'feedback', record: { sentence, nodeId: 'meso', tagId: null, vote: 'down' } });
@@ -1286,6 +1284,11 @@ test('로그인 시 500건 상한으로 오래된 👎가 밀려나면 feedbackB
   expect((await send({ type: 'overlay:get' })).data.feedbackBoosts).toEqual({ meso: -0.05 });
   await send({ type: 'feedback', record: { sentence: '마지막 문장', nodeId: 'auction', vote: 'up' } });
   expect((await send({ type: 'overlay:get' })).data.feedbackBoosts).toEqual({});
+  // 👍 문장 벡터(T-234)는 기록과 따로(upVecs), 응답 뒤에 모아서 — 기록에는 벡터가 없고 맵은 최근 100개까지
+  const ups = () => page.evaluate(async () => { const { upVecs = {}, feedback = [] } = await chrome.storage.local.get(['upVecs', 'feedback']); return { n: Object.keys(upVecs).length, inRecords: feedback.filter(r => r.vote === 'up' && r.vec).length }; });
+  await expect.poll(async () => (await ups()).n, { timeout: 30_000 }).toBeGreaterThan(0);
+  expect((await ups()).n).toBeLessThanOrEqual(100);
+  expect((await ups()).inRecords).toBe(0);
 });
 
 test('로그아웃 상태의 같은 노드 👎 3건은 오버레이를 바꾸지 않는다 (T-130)', async ({ ext }) => {

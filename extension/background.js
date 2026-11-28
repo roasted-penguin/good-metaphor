@@ -5,7 +5,7 @@ import { buildChain, completeWithFallback, reorderChain, preferOthers } from './
 import { mergeGraphs, embedItems, sha1, COMMON_INTERESTS, DEFAULT_INTEREST, commonInterest } from './lib/graph.js';
 import { loadCommonGraph, loadBlocklist, getUserStore, validateOverlay, normalizeOverlay } from './lib/stores.js';
 import { retrieve, topTags, feedbackAdjust, retrievalFor } from './lib/retrieval.js';
-import { addRecord, removeRecord, setReason, REASONS, applyFeedback, similarMemory, feedbackKey, maskSentence, bumpHover, summarizeFeedback, summarizeAgentFeedback, localDay, boostForNode, reportedNodes, feedbackForGraph, capUpVectors } from './lib/feedback.js';
+import { addRecord, removeRecord, setReason, REASONS, applyFeedback, similarMemory, feedbackKey, maskSentence, bumpHover, summarizeFeedback, summarizeAgentFeedback, localDay, boostForNode, reportedNodes, feedbackForGraph, capUpVecMap, withUpVectors, UP_VEC_MAX } from './lib/feedback.js';
 import { callAnalogyServer, serverSkipReason, getInstallToken, serverOriginPattern, shouldCacheLocal, nextServerCooldown, inServerCooldown, cacheEntryFor, readCacheEntry } from './lib/analogy-server.js';
 import { runAbstract, runAnalogy } from './lib/pipeline.js';
 import { applyBlocklist, findBlocked, activeTerms } from './lib/blocklist.js';
@@ -225,6 +225,32 @@ async function queryVector(sentence) {
   } catch (e) {
     console.warn('[feedback] 문장 벡터를 못 만들었어요', e);
     return null;
+  }
+}
+
+// 👍 문장 벡터(T-234 판정, ADR 0017). 피드백 응답을 기다리게 하지 않고 모아서 한 문장씩 임베딩한 뒤 upVecs 키에 한 번 쓴다.
+// 피드백 기록 배열과 분리해 👍마다 기록 전체를 다시 쓰지 않는다. 서비스 워커가 그사이 잠들면 그 벡터는 빠질 뿐(최선 노력)
+const UP_VEC_KEY = 'upVecs';
+const upVecPending = new Map(); // sentenceHash -> { sentence, ts }
+let upVecRun = null;
+function queueUpVec(r) {
+  upVecPending.delete(r.sentenceHash);
+  upVecPending.set(r.sentenceHash, { sentence: r.sentence, ts: r.ts });
+  while (upVecPending.size > UP_VEC_MAX) upVecPending.delete(upVecPending.keys().next().value); // 오래된 것부터
+  if (!upVecRun) upVecRun = flushUpVecs().catch(e => console.warn('[feedback] 👍 벡터를 못 남겼어요', e)).finally(() => { upVecRun = null; });
+}
+async function flushUpVecs() {
+  while (upVecPending.size) {
+    const batch = [...upVecPending];
+    upVecPending.clear();
+    const got = {};
+    for (const [h, { sentence, ts }] of batch) {
+      const vec = await queryVector(sentence);
+      if (vec) got[h] = { vec, ts };
+    }
+    if (!Object.keys(got).length) continue;
+    const cur = (await chrome.storage.local.get(UP_VEC_KEY))[UP_VEC_KEY] || {};
+    await chrome.storage.local.set({ [UP_VEC_KEY]: capUpVecMap({ ...cur, ...got }) });
   }
 }
 
@@ -536,7 +562,7 @@ function cleanOrig(orig) {
 async function historyImpact({ graph, common, session, action, sentence, downNodeId, blockTerms, pinOnly = false }) {
   const admin = await getAdminConfig();
   const [{ vecs }, all, { overlay }] = await Promise.all([ensureGraphVectors(graph), feedbackStore.get(), session ? getSessionAndOverlay() : { overlay: null }]);
-  const records = feedbackForGraph(all, graph);
+  const records = withUpVectors(feedbackForGraph(all, graph), (await chrome.storage.local.get(UP_VEC_KEY))[UP_VEC_KEY]);
   const sentenceHash = await sentenceHashOf(sentence);
   const vec = await queryVector(sentence);
   const record = {
@@ -895,14 +921,14 @@ const handlers = {
     if (record?.afterAgent === true) r.afterAgent = true; else delete r.afterAgent;
     // 고정만(T-234): pick에만, 참일 때만 남긴다
     if (record?.pinOnly === true && r.vote === 'pick') r.pinOnly = true; else delete r.pinOnly;
-    // 👍에도 문장 벡터를 남긴다(T-234 판정): 교정 진단 회귀 확인(verify_history)이 "잘 맞던 문장"을 잃는지 볼 수 있게.
-    // 👍 기록은 비슷한 문장 가감(similarMemory)·고정에 쓰이지 않으므로 검색 결과는 그대로다
-    if (r.vote === 'down' || r.vote === 'pick' || r.vote === 'up') {
+    if (r.vote === 'down' || r.vote === 'pick') {
       const vec = await queryVector(record.sentence);
       if (vec) r.vec = vec;
     }
-    const records = r.vote === 'up' ? capUpVectors(addRecord(await feedbackStore.get(), r)) : addRecord(await feedbackStore.get(), r);
+    const records = addRecord(await feedbackStore.get(), r);
     await feedbackStore.set(records);
+    // 👍 문장 벡터(T-234)는 기다리지 않고 뒤에서, 기록과 다른 키에(queueUpVec)
+    if (r.vote === 'up') queueUpVec(r);
     // 👍·고정이어도 500건 상한으로 오래된 👎가 밀려났을 수 있어 항상 맞춘다
     await syncBoosts(records, r.vote === 'down' ? [r.nodeId] : []);
     await syncCorrections(records);
@@ -979,6 +1005,9 @@ const handlers = {
   // 결과 캐시 키에 피드백 지문이 있어서 캐시는 따로 안 지워도 된다
   async 'feedback:clear'() {
     await feedbackStore.set([]);
+    upVecPending.clear();
+    await (upVecRun || Promise.resolve()).catch(() => {});
+    await chrome.storage.local.remove(UP_VEC_KEY);
     // 근거 검사 기록(T-146)도 함께 지운다(처리방침과 같게). 기록 쓰기 차례 뒤에 지워 지운 뒤 되살아나지 않게
     const job = groundingQueue.then(() => chrome.storage.local.remove(['groundingLog', 'groundingCounts']));
     groundingQueue = job.catch(() => {});

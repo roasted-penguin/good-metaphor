@@ -389,15 +389,17 @@ test('feedbackForGraph 뒤 applyFeedback: 다른 관심사의 고정·👎는 �
   assert.equal(feedbackKey(feedbackForGraph(foreign, graph), 'h1'), '', '캐시 지문도 비어 있다');
 });
 
-test('capUpVectors(T-234): 최근 max개 👍만 벡터를 남기고, 👎·고정 벡터는 그대로', async () => {
-  const { capUpVectors, UP_VEC_MAX } = await import('../../extension/lib/feedback.js');
-  const recs = [
-    { id: 'u1', vote: 'up', vec: [1] }, { id: 'd1', vote: 'down', vec: [2] }, { id: 'u2', vote: 'up', vec: [3] },
-    { id: 'p1', vote: 'pick', vec: [4] }, { id: 'u3', vote: 'up', vec: [5] }, { id: 'u4', vote: 'up' }
-  ];
-  const out = capUpVectors(recs, 2);
-  assert.deepEqual(out.map(r => [r.id, r.vec?.[0] ?? null]), [['u1', null], ['d1', 2], ['u2', 3], ['p1', 4], ['u3', 5], ['u4', null]]);
-  assert.ok(recs[0].vec, '입력은 그대로');
-  assert.equal(capUpVectors(out, 2), out, '바뀐 것이 없으면 같은 배열');
+test('capUpVecMap·withUpVectors(T-234): 👍 벡터는 따로 최근 max개, verify_history 입력에만 붙인다', async () => {
+  const { capUpVecMap, withUpVectors, UP_VEC_MAX } = await import('../../extension/lib/feedback.js');
+  const map = { a: { vec: [1], ts: 1 }, b: { vec: [2], ts: 3 }, c: { vec: [3], ts: 2 }, d: { ts: 9 } };
+  assert.deepEqual(Object.keys(capUpVecMap(map, 2)).sort(), ['b', 'c'], '최근 2개, 벡터 없는 항목은 뺀다');
+  const ok = { a: { vec: [1], ts: 1 } };
+  assert.equal(capUpVecMap(ok, 2), ok, '바뀐 것이 없으면 같은 객체');
+  assert.deepEqual(capUpVecMap(null), {});
+  const recs = [{ sentenceHash: 'a', vote: 'up' }, { sentenceHash: 'b', vote: 'down', vec: [9] }, { sentenceHash: 'c', vote: 'up', vec: [7] }, { sentenceHash: 'z', vote: 'up' }];
+  const out = withUpVectors(recs, { a: { vec: [1] }, b: { vec: [2] }, c: { vec: [3] } });
+  assert.deepEqual(out.map(r => r.vec ?? null), [[1], [9], [7], null], '👍에만, 이미 있으면 그대로');
+  assert.equal(recs[0].vec, undefined, '입력은 그대로');
+  assert.equal(withUpVectors(recs, {}), recs);
   assert.equal(UP_VEC_MAX, 100);
 });
