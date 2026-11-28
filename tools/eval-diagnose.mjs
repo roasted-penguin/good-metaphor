@@ -9,6 +9,7 @@
 //   npm run eval:diagnose                                  # admin.json fallbackChain 중 키 있는 제공자를 agent.providerOrder로
 //   npm run eval:diagnose -- --judge --judge-provider gemini   # + 채점(기본 nvidia). 채점 계열은 생성 체인에서 빠진다
 //   npm run eval:diagnose -- --provider nvidia             # 생성 제공자 강제
+//   npm run eval:diagnose -- --only dg09,dg10              # 그 문항만(한도로 끊긴 문항 다시)
 //   npm run eval:diagnose -- --limit 3 --max-calls 12      # 앞 3문항, 생성 호출 상한 12(진단 1회 최대 4회라 넘길 문항 앞에서 멈춤)
 //   npm run eval:diagnose -- --fallback                    # 크롬 없이 글자 n-gram 대체 임베더(형식 확인용, 검색 품질은 실제와 다름)
 //   npm run eval:diagnose -- --impact-only                 # LLM 없이 회귀 확인만: 새 비유 대신 각 문항 expectNodes 첫 개념을 고정했다고 친다
@@ -256,7 +257,9 @@ if (fromFile) {
   console.log(`저장된 결과 ${rows.length}건: ${fromFile}`);
 } else {
   const limit = parseLimit(has('--limit') ? argAfter('--limit') ?? '' : null);
-  const cases = items.slice(0, limit);
+  // --only dg09,dg10: 그 문항만(한도로 끊긴 문항을 다시 돌릴 때, T-234)
+  const only = argAfter('--only') ? new Set(argAfter('--only').split(',').map(x => x.trim())) : null;
+  const cases = (only ? items.filter(it => only.has(it.id)) : items).slice(0, limit);
   console.log(`교정 진단 ${cases.length}문항 · 분당 ${rpm}회${Number.isFinite(maxCalls) ? ` · 생성 호출 상한 ${maxCalls}` : ''}${impactOnly ? ' · 회귀 확인만(LLM 없음)' : ''}`);
   await run(cases);
 }
