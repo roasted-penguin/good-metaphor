@@ -823,6 +823,17 @@ test('교정 진단(T-220): 로그아웃이면 내 태그 예문을 쓸 수 없�
   expect(r.data.action).toMatchObject({ kind: 'example', nodeId: 'u:focus', tagId: 'u_focus', tagLabel: '몰입 시간', text: FOCUS_MASKED });
   expect(r.data.action.impact).toBeTruthy();
   expect((await send({ type: 'overlay:get' })).data.tags[0].examples, '누르기 전에는 쓰지 않는다').toEqual(['손으로 적은 예문은 그대로 남아야 한다.']);
+  // T-234: 예문 제안이면 "고정만"의 회귀 확인도 싣고, 기본 버튼을 정해 둔다(예문이 다른 문장을 바꾸면 고정만)
+  expect(r.data.action.pinImpact).toBeTruthy();
+  expect(r.data.action.defaultKind).toBe(r.data.action.impact.changed > 0 ? 'pin' : 'example');
+  // "고정만"(kind pin)을 고르면 pinOnly 기록이라 내 태그 예문은 그대로
+  const only = await send({ type: 'agent:diagnose-apply', kind: 'pin', sentence: FOCUS_SENTENCE, downNodeId: 'meso', nodeId: 'u:focus' });
+  expect(only.ok).toBe(true);
+  expect(only.data.kind).toBe('pin');
+  const last = await ext.page.evaluate(async () => (await chrome.storage.local.get('feedback')).feedback.at(-1));
+  expect(last).toMatchObject({ vote: 'pick', pickedNodeId: 'u:focus', pinOnly: true });
+  expect((await send({ type: 'overlay:get' })).data.tags[0].examples, '고정만은 예문을 넣지 않는다').toEqual(['손으로 적은 예문은 그대로 남아야 한다.']);
+  await send({ type: 'feedback-undo', id: only.data.id });
   const ap = await send({ type: 'agent:diagnose-apply', kind: 'example', sentence: FOCUS_SENTENCE, downNodeId: 'meso', nodeId: 'u:focus' });
   expect(ap.ok).toBe(true);
   expect((await send({ type: 'overlay:get' })).data.tags[0].examples).toEqual(['손으로 적은 예문은 그대로 남아야 한다.', FOCUS_MASKED]);
