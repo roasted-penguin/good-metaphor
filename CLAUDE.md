@@ -79,6 +79,7 @@ extension/                   크롬에 로드되는 폴더. 빌드 결과(offscr
   lib/grounding.js           근거 검사: usedFact가 고른 노드 facts와 맞는지 + 비유 숫자가 facts·라벨·원문에 있는지 (T-123)
   lib/judges.js              판정기 레지스트리(gemini-choice, jev 자리): 선택지·확률로만 답함. 평가 도구 전용, 호버 경로 미연결 (T-120, ADR 0014)
   lib/feedback.js            말풍선 피드백 층: 문장별 👎 제외·고른 개념 고정, 500건, 캐시 지문 (ADR 0010). `feedbackForGraph`로 지금 그래프에 없는 노드(다른 관심사) 기록은 빼고 쓴다 (T-302)
+  lib/verify-history.js      교정 진단 회귀 확인(`tryFix`·`verifyHistory`): 고정·내 태그 예문을 사본에 적용하고 과거 피드백 문장 벡터로 전·후 1위 비교, 말풍선 경고 한 줄 (T-221)
   lib/corrections.js         교정 → 예문 후보(가림·금칙어·중복·길이), 내 태그 examples 반영(로그인만, 태그당 5개), 운영자 내보내기 JSON (T-131)
   lib/embed-each.js          임베딩은 항상 한 문장씩 (q8 묶음 차이, ADR 0011)
   lib/site-filter.js         제외 사이트 판정·`frameHosts`(최상위 호스트)·background 이중 방어. 클래식 스크립트(`globalThis.AnalogySiteFilter`) — 콘텐츠·background·팝업·설정이 같이 씀 (T-107·T-111)
