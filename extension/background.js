@@ -5,7 +5,7 @@ import { buildChain, completeWithFallback, reorderChain, preferOthers } from './
 import { mergeGraphs, embedItems, sha1, COMMON_INTERESTS, DEFAULT_INTEREST, commonInterest } from './lib/graph.js';
 import { loadCommonGraph, loadBlocklist, getUserStore, validateOverlay, normalizeOverlay } from './lib/stores.js';
 import { retrieve, topTags, feedbackAdjust, retrievalFor } from './lib/retrieval.js';
-import { addRecord, removeRecord, setReason, REASONS, applyFeedback, similarMemory, feedbackKey, maskSentence, bumpHover, summarizeFeedback, summarizeAgentFeedback, localDay, boostForNode, reportedNodes, feedbackForGraph } from './lib/feedback.js';
+import { addRecord, removeRecord, setReason, REASONS, applyFeedback, similarMemory, feedbackKey, maskSentence, bumpHover, summarizeFeedback, summarizeAgentFeedback, localDay, boostForNode, reportedNodes, feedbackForGraph, capUpVecMap, withUpVectors, UP_VEC_MAX } from './lib/feedback.js';
 import { callAnalogyServer, serverSkipReason, getInstallToken, serverOriginPattern, shouldCacheLocal, nextServerCooldown, inServerCooldown, cacheEntryFor, readCacheEntry } from './lib/analogy-server.js';
 import { runAbstract, runAnalogy } from './lib/pipeline.js';
 import { applyBlocklist, findBlocked, activeTerms } from './lib/blocklist.js';
@@ -19,7 +19,7 @@ import './lib/site-filter.js'; // globalThis.AnalogySiteFilter (콘텐츠 스크
 import { loadErrorReason } from './lib/embed-status.js';
 import { takeDailyCall } from './lib/agent.js';
 import { runFollowup, cleanQuestion } from './lib/agent-tools.js';
-import { runDiagnose, diagnoseAction } from './lib/agent-diagnose.js';
+import { runDiagnose, diagnoseAction, actionDefaults } from './lib/agent-diagnose.js';
 import { tryFix, changedItems, patchVecs, verifyHistory, impactSummary } from './lib/verify-history.js';
 import { newHelperState, runHelper, helperView, mergeHelperDrafts, cleanNotes, HELPER_TEXT } from './lib/interest-helper.js';
 
@@ -226,6 +226,42 @@ async function queryVector(sentence) {
     console.warn('[feedback] 문장 벡터를 못 만들었어요', e);
     return null;
   }
+}
+
+// 👍 문장 벡터(T-234 판정, ADR 0017). 피드백 응답을 기다리게 하지 않고, 👍가 멈춘 뒤(UP_VEC_IDLE_MS) 모아서
+// 한 문장씩 임베딩해 upVecs 키에 한 번 쓴다. 피드백 기록 배열과 분리해 👍마다 기록 전체(벡터 포함)를 다시 쓰지 않고,
+// 연달아 누를 때 임베딩·저장이 피드백 쓰기와 다투지 않게 한다(PR #141 e2e: 👍 497건이 60초를 넘음).
+// 서비스 워커가 그사이 잠들면 그 벡터는 빠질 뿐(최선 노력, 회귀 확인 대상이 줄 뿐 결과는 그대로)
+const UP_VEC_KEY = 'upVecs';
+const UP_VEC_IDLE_MS = 1500;
+const upVecPending = new Map(); // sentenceHash -> { sentence, ts }
+let upVecTimer = null, upVecRun = null;
+function queueUpVec(r) {
+  upVecPending.delete(r.sentenceHash);
+  upVecPending.set(r.sentenceHash, { sentence: r.sentence, ts: r.ts });
+  while (upVecPending.size > UP_VEC_MAX) upVecPending.delete(upVecPending.keys().next().value); // 오래된 것부터
+  armUpVec();
+}
+function armUpVec() {
+  clearTimeout(upVecTimer);
+  upVecTimer = setTimeout(() => {
+    upVecTimer = null;
+    if (upVecRun) return armUpVec(); // 쓰는 중이면 끝난 뒤 다시
+    upVecRun = flushUpVecs().catch(e => console.warn('[feedback] 👍 벡터를 못 남겼어요', e))
+      .finally(() => { upVecRun = null; if (upVecPending.size) armUpVec(); });
+  }, UP_VEC_IDLE_MS);
+}
+async function flushUpVecs() {
+  const batch = [...upVecPending];
+  upVecPending.clear();
+  const got = {};
+  for (const [h, { sentence, ts }] of batch) {
+    const vec = await queryVector(sentence);
+    if (vec) got[h] = { vec, ts };
+  }
+  if (!Object.keys(got).length) return;
+  const cur = (await chrome.storage.local.get(UP_VEC_KEY))[UP_VEC_KEY] || {};
+  await chrome.storage.local.set({ [UP_VEC_KEY]: capUpVecMap({ ...cur, ...got }) });
 }
 
 // onPartial({ meaning }) 은 스트리밍 중 meaning 이 처음 완성될 때 한 번 불린다. 비유는 넣지 않는다(검증 전이라서)
@@ -532,15 +568,16 @@ function cleanOrig(orig) {
 // 고정(pick) 기록을 기록 사본에, 로그인이면 내 태그 예문을 오버레이 사본에 적용하고(tryFix),
 // 예문으로 바뀐 태그·노드 글만 임베딩해 벡터 사본을 만든 뒤, 이 기기의 과거 👎·고정 문장(벡터 있는 것)을 조치 전·후로 다시 검색한다.
 // LLM 호출은 없다. 임베딩은 대상 문장 1회 + (예문일 때) 바뀐 항목만
-async function historyImpact({ graph, common, session, action, sentence, downNodeId, blockTerms }) {
+// pinOnly(T-234): 예문 없이 고정만 했을 때를 잰다(내 노드·내 태그여도 예문 반영 안 됨)
+async function historyImpact({ graph, common, session, action, sentence, downNodeId, blockTerms, pinOnly = false }) {
   const admin = await getAdminConfig();
   const [{ vecs }, all, { overlay }] = await Promise.all([ensureGraphVectors(graph), feedbackStore.get(), session ? getSessionAndOverlay() : { overlay: null }]);
-  const records = feedbackForGraph(all, graph);
+  const records = withUpVectors(feedbackForGraph(all, graph), (await chrome.storage.local.get(UP_VEC_KEY))[UP_VEC_KEY]);
   const sentenceHash = await sentenceHashOf(sentence);
   const vec = await queryVector(sentence);
   const record = {
     id: 'try-fix', ts: Date.now(), sentenceHash, sentence, nodeId: downNodeId && graph.nodes.some(n => n.id === downNodeId) ? downNodeId : null,
-    tagId: null, vote: 'pick', pickedNodeId: action.nodeId, pickedTagId: action.tagId, ...(vec ? { vec } : {})
+    tagId: null, vote: 'pick', pickedNodeId: action.nodeId, pickedTagId: action.tagId, ...(pinOnly ? { pinOnly: true } : {}), ...(vec ? { vec } : {})
   };
   const fix = tryFix({ records, record, common, overlay: session ? normalizeOverlay(overlay) : null, blockTerms, commonTagIds: new Set(common.tags.map(t => t.id)) });
   let after = { graph, vecs, records: fix.records };
@@ -554,7 +591,7 @@ async function historyImpact({ graph, common, session, action, sentence, downNod
     before: { graph, vecs, records }, after, retrieval: admin.retrieval, exclude,
     target: vec ? { sentenceHash, sentence, vec, nodeId: action.nodeId } : null
   });
-  return impactSummary(result, { kind: action.kind, graph: after.graph });
+  return impactSummary(result, { kind: pinOnly ? 'pin' : action.kind, graph: after.graph });
 }
 
 // 진단 한 번. 쓰기는 하지 않는다(제안 action만 돌려주고, 사용자가 누르면 agent:diagnose-apply)
@@ -579,8 +616,15 @@ async function diagnose({ payload, orig, rerun, downNodeId }) {
     : null;
   // 쓰기 전에 회귀 확인(T-221): 조치를 사본에 적용해 과거 피드백 문장의 1위가 바뀌는지 본다. 실패해도 진단 결과는 그대로
   if (action) {
-    try { action.impact = await keepAlive(historyImpact({ graph, common, session, action, sentence: p.sentence, downNodeId: down, blockTerms: blocklist })); }
+    const args = { graph, common, session, action, sentence: p.sentence, downNodeId: down, blockTerms: blocklist };
+    try { action.impact = await keepAlive(historyImpact(args)); }
     catch (e) { console.warn('[diagnose] 회귀 확인을 못 했어요', e); action.impact = null; }
+    // 예문 제안이면 "고정만"도 따로 잰다. 예문이 다른 문장을 바꾸면 기본을 고정만으로, 예문은 한 번 더 눌러야(T-234)
+    if (action.kind === 'example') {
+      try { action.pinImpact = await keepAlive(historyImpact({ ...args, pinOnly: true })); }
+      catch (e) { console.warn('[diagnose] 고정만 회귀 확인을 못 했어요', e); action.pinImpact = null; }
+    }
+    Object.assign(action, actionDefaults(action));
   }
   return { ...base, ...r, action, downNodeId: down || null, debug: { ...r.debug, provider: deps.providerText(), fallbacks: deps.state.fallbacks, ms: Date.now() - t0 } };
 }
@@ -872,8 +916,10 @@ const handlers = {
     if (!action) throw new Error('지금 그래프에 없는 개념이에요.');
     if (kind === 'example' && action.kind !== 'example') throw new Error(session ? '이 개념에는 내 태그 예문을 넣을 수 없어요.' : '로그인해야 내 태그 예문을 넣을 수 있어요.');
     const down = str(downNodeId, 100);
-    const res = await handlers.feedback({ record: { sentence: s, nodeId: down && graph.nodes.some(n => n.id === down) ? down : null, tagId: null, vote: 'pick', pickedNodeId: action.nodeId, pickedTagId: action.tagId, provider: str(provider, 100) } }, sender);
-    return { id: res.id, kind: action.kind };
+    // 예문을 넣을 수 있는 개념인데 "고정만"을 고르면 pinOnly 기록(syncCorrections가 예문으로 만들지 않는다, T-234)
+    const pinOnly = kind === 'pin' && action.kind === 'example';
+    const res = await handlers.feedback({ record: { sentence: s, nodeId: down && graph.nodes.some(n => n.id === down) ? down : null, tagId: null, vote: 'pick', pickedNodeId: action.nodeId, pickedTagId: action.tagId, provider: str(provider, 100), ...(pinOnly ? { pinOnly: true } : {}) } }, sender);
+    return { id: res.id, kind: pinOnly ? 'pin' : action.kind };
   },
   // 피드백 기록 → 같은 문장을 바로 다시 비유(rerun이 있으면). 결과의 feedbackApplied로 반영 여부를 보인다
   async feedback({ record, rerun }, sender) {
@@ -883,12 +929,16 @@ const handlers = {
     delete r.topHost; // 검사용일 뿐 기록·내보내기에 남기지 않는다(T-111)
     // 이어 묻기 답을 본 뒤 남긴 피드백인지(T-218, 👎 비율 집계용). 참일 때만 남긴다
     if (record?.afterAgent === true) r.afterAgent = true; else delete r.afterAgent;
+    // 고정만(T-234): pick에만, 참일 때만 남긴다
+    if (record?.pinOnly === true && r.vote === 'pick') r.pinOnly = true; else delete r.pinOnly;
     if (r.vote === 'down' || r.vote === 'pick') {
       const vec = await queryVector(record.sentence);
       if (vec) r.vec = vec;
     }
     const records = addRecord(await feedbackStore.get(), r);
     await feedbackStore.set(records);
+    // 👍 문장 벡터(T-234)는 기다리지 않고 뒤에서, 기록과 다른 키에(queueUpVec)
+    if (r.vote === 'up') queueUpVec(r);
     // 👍·고정이어도 500건 상한으로 오래된 👎가 밀려났을 수 있어 항상 맞춘다
     await syncBoosts(records, r.vote === 'down' ? [r.nodeId] : []);
     await syncCorrections(records);
@@ -965,6 +1015,10 @@ const handlers = {
   // 결과 캐시 키에 피드백 지문이 있어서 캐시는 따로 안 지워도 된다
   async 'feedback:clear'() {
     await feedbackStore.set([]);
+    upVecPending.clear();
+    clearTimeout(upVecTimer);
+    await (upVecRun || Promise.resolve()).catch(() => {});
+    await chrome.storage.local.remove(UP_VEC_KEY);
     // 근거 검사 기록(T-146)도 함께 지운다(처리방침과 같게). 기록 쓰기 차례 뒤에 지워 지운 뒤 되살아나지 않게
     const job = groundingQueue.then(() => chrome.storage.local.remove(['groundingLog', 'groundingCounts']));
     groundingQueue = job.catch(() => {});

@@ -51,6 +51,12 @@ test('collectCorrections: pick 기록만 교정으로, 모양은 { sentence, sen
   assert.equal(out.find(c => c.nodeId === 'cube').tagId, 'prob_upgrade');
 });
 
+test('collectCorrections(T-234): 고정만(pinOnly) pick은 교정을 만들지 않고, 같은 문장 예전 pick도 가린다', () => {
+  assert.deepEqual(collectCorrections([pick(S1, 'meso', { pinOnly: true })], graph), []);
+  assert.deepEqual(collectCorrections([pick(S1, 'meso', { ts: 10 }), pick(S1, 'meso', { ts: 20, pinOnly: true })], graph), []);
+  assert.equal(collectCorrections([pick(S1, 'cube', { ts: 10, pinOnly: true }), pick(S1, 'meso', { ts: 20 })], graph)[0].nodeId, 'meso', '나중 일반 pick은 그대로');
+});
+
 test('collectCorrections: 같은 문장은 가장 최근 pick 하나만', () => {
   const recs = [pick(S1, 'cube', { ts: 10 }), pick(S1, 'meso', { ts: 20 })];
   const out = collectCorrections(recs, graph);
@@ -456,4 +462,33 @@ test('운영자 도구(T-146): 샘플도 그래프에 없는 노드·금칙어�
   assert.deepEqual(groundingSampleLines(undefined), ['근거 검사 샘플 없음(보내기 동의가 꺼져 있었어요)']);
   // 동의 없는 파일은 dropUnknownNodes가 필드를 만들지 않는다
   assert.equal('groundingSamples' in dropUnknownNodes({ ...ex, groundingSamples: undefined }, graph).out, false);
+});
+
+test('운영자 도구 회귀 미리 보기(T-234, check:corrections --impact): 예문 후보마다 관심사별 1위 변화·정답 잃음·가드 잃음', async () => {
+  const { impactQueriesFromDisk, correctionImpact, impactLines } = await import('../../tools/check-corrections.mjs');
+  const { readFileSync } = await import('node:fs');
+  const { hashEmbed } = await import('../../extension/lib/fallback-embed.js');
+  const { loadInterestGraph } = await import('../../tools/load-graph.mjs');
+  const { mergeGraphs } = await import('../../extension/lib/graph.js');
+  const read = f => JSON.parse(readFileSync(new URL(`../../tools/${f}`, import.meta.url), 'utf8'));
+  const qs = impactQueriesFromDisk('maplestory');
+  const guard = read('eval-guard.json');
+  assert.ok(guard.every(g => qs.some(q => q.sentence === g && q.guard)), '가드 문장은 guard: true');
+  assert.ok(qs.filter(q => q.guard).every(q => Array.isArray(q.expect) && q.expect.length), '가드 문장도 평가셋 정답을 가진다');
+  assert.ok(impactQueriesFromDisk('restaurant').length > 0);
+  const g = mergeGraphs(loadInterestGraph('maplestory'), null);
+  const sets = [{ interest: 'maplestory', graph: g, queries: qs.slice(0, 12) }];
+  let embedded = 0;
+  const embed = async texts => { embedded += texts.length; return texts.map(t => hashEmbed(t)); };
+  const res = await correctionImpact({ candidates: [{ tagId: 'prob_upgrade', text: '복권을 살수록 당첨 기대는 커지지만 대부분은 돈만 잃는다.' }, { tagId: 'no_such_tag', text: '없는 태그 예문이에요.' }], sets, embed, retrieval: { topK: 3, directWeight: 0.45, tagWeight: 0.55 } });
+  assert.equal(res.length, 2);
+  assert.equal(res[0].results.length, 1);
+  const r = res[0].results[0];
+  assert.equal(r.checked, 12);
+  for (const k of ['changed', 'lost', 'gained', 'guardLost']) assert.equal(typeof r[k], 'number', k);
+  assert.deepEqual(res[1].results, [], '그 관심사에 없는 태그는 건너뛴다');
+  assert.ok(embedded > 12, '그래프 글·문장·바뀐 항목을 임베딩');
+  const lines = impactLines([{ candidate: { tagId: 't', text: '예문' }, results: [{ interest: 'maplestory', checked: 10, changed: 2, lost: 1, gained: 0, guardLost: 1, samples: [{ sentence: '가드 문장', from: 'a', to: 'b' }] }] }]);
+  assert.match(lines[1], /maplestory 변화 2\/10\(정답 잃음 1·얻음 0 · 가드 잃음 1\) ✗ 가드를 잃어요/);
+  assert.match(lines[2], /잃음 maplestory 가드 문장: a → b/);
 });

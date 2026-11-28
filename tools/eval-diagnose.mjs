@@ -9,6 +9,7 @@
 //   npm run eval:diagnose                                  # admin.json fallbackChain 중 키 있는 제공자를 agent.providerOrder로
 //   npm run eval:diagnose -- --judge --judge-provider gemini   # + 채점(기본 nvidia). 채점 계열은 생성 체인에서 빠진다
 //   npm run eval:diagnose -- --provider nvidia             # 생성 제공자 강제
+//   npm run eval:diagnose -- --only dg09,dg10              # 그 문항만(한도로 끊긴 문항 다시)
 //   npm run eval:diagnose -- --limit 3 --max-calls 12      # 앞 3문항, 생성 호출 상한 12(진단 1회 최대 4회라 넘길 문항 앞에서 멈춤)
 //   npm run eval:diagnose -- --fallback                    # 크롬 없이 글자 n-gram 대체 임베더(형식 확인용, 검색 품질은 실제와 다름)
 //   npm run eval:diagnose -- --impact-only                 # LLM 없이 회귀 확인만: 새 비유 대신 각 문항 expectNodes 첫 개념을 고정했다고 친다
@@ -22,6 +23,7 @@ import { PROVIDERS, complete } from '../extension/lib/providers.js';
 import { buildChain, completeWithFallback, reorderChain } from '../extension/lib/fallback.js';
 import { providerFor } from '../extension/lib/config.js';
 import { hashEmbed } from '../extension/lib/fallback-embed.js';
+import { retrieve, retrievalFor } from '../extension/lib/retrieval.js';
 import { DIAGNOSE_MAX_CALLS } from '../extension/lib/agent-diagnose.js';
 import { modelKey, parseLimit } from './eval-gen-lib.mjs';
 import { makeSearchGraph, withoutFamily, familyOf } from './eval-followup-lib.mjs';
@@ -36,6 +38,7 @@ const blocklist = JSON.parse(fs.readFileSync(new URL('../extension/data/common/b
 const graph = mergeGraphs(loadCommonGraphFromDisk(), null);
 const items = validateDiagnoseSet(JSON.parse(fs.readFileSync(new URL('./eval-diagnose.json', here))), graph);
 const guard = JSON.parse(fs.readFileSync(new URL('./eval-guard.json', here)));
+const evalSet = JSON.parse(fs.readFileSync(new URL('./eval-set.json', here)));
 const guardSentences = (Array.isArray(guard) ? guard : guard.items || guard.sentences || []).map(g => (typeof g === 'string' ? g : g.sentence)).filter(Boolean);
 
 const argAfter = flag => { const i = process.argv.indexOf(flag); return i > 0 ? process.argv[i + 1] : null; };
@@ -151,7 +154,14 @@ async function run(cases) {
     const searchGraph = makeSearchGraph({ graph, vecs, embedQuery, retrieval: admin.retrieval });
     // 과거 피드백 기록 흉내: 가드 문장(잘 맞던 문장) + 측정셋의 다른 문장
     const histSentences = [...new Set([...guardSentences, ...items.map(it => it.sentence)])];
-    const historyAll = syntheticHistory(await Promise.all(histSentences.map(async s => ({ sentence: s, vec: await embedQuery(s) }))));
+    // T-234: 지금 1위가 평가셋 정답인 문장(잘 맞던 문장)은 그 개념 👍 기록으로(👍 벡터 저장 판정, 맞던 문장 잃음을 센다)
+    const expectBy = new Map(evalSet.map(c => [c.sentence, c.expectNodes || []]));
+    const historyAll = syntheticHistory(await Promise.all(histSentences.map(async s => {
+      const vec = await embedQuery(s);
+      const top = retrieve(vec, graph, vecs, { ...retrievalFor(admin.retrieval, graph), aliasText: s })[0]?.id;
+      return { sentence: s, vec, upNodeId: top && expectBy.get(s)?.includes(top) ? top : null };
+    })));
+    meta.historyUp = historyAll.filter(h => h.vote === 'up').length;
     meta.history = historyAll.length;
     const used = new Set();
     const ask = async (system, user, opts) => {
@@ -247,7 +257,9 @@ if (fromFile) {
   console.log(`저장된 결과 ${rows.length}건: ${fromFile}`);
 } else {
   const limit = parseLimit(has('--limit') ? argAfter('--limit') ?? '' : null);
-  const cases = items.slice(0, limit);
+  // --only dg09,dg10: 그 문항만(한도로 끊긴 문항을 다시 돌릴 때, T-234)
+  const only = argAfter('--only') ? new Set(argAfter('--only').split(',').map(x => x.trim())) : null;
+  const cases = (only ? items.filter(it => only.has(it.id)) : items).slice(0, limit);
   console.log(`교정 진단 ${cases.length}문항 · 분당 ${rpm}회${Number.isFinite(maxCalls) ? ` · 생성 호출 상한 ${maxCalls}` : ''}${impactOnly ? ' · 회귀 확인만(LLM 없음)' : ''}`);
   await run(cases);
 }
@@ -257,7 +269,7 @@ if (doJudge && !impactOnly) { await judgeRows(); if (rows.length) save(); }
 const s = summarizeDiagnose(rows);
 console.log(rows.length ? `\n결과 저장: ${outFile.pathname}` : '\n결과 없음(저장 안 함)');
 const embLabel = `${meta.embedder || '—'}${useFallback ? ' · 대체 임베더(Node)' : ' · 실제 확장'}`;
-console.log(`임베더: ${embLabel} · 과거 기록 흉내 ${meta.history ?? '—'}문장`);
+console.log(`임베더: ${embLabel} · 과거 기록 흉내 ${meta.history ?? '—'}문장(👍 ${meta.historyUp ?? '—'})`);
 for (const l of diagnoseSummaryLines(s)) console.log(l);
 for (const v of s.violations) console.log(`  ✗ 위반 ${v.id} ${v.kind}: ${v.analogy.slice(0, 60)}`);
 for (const v of s.judgeViolations) console.log(`  ✗ 채점 근거 위반 ${v.id}: ${v.analogy.slice(0, 50)} — ${v.reason}`);

@@ -8,7 +8,7 @@
 // 로그인 + 내 노드 + 내 태그일 때 내 태그 예문(corrections.js 거름). 공통 그래프·tags.json은 어떤 길로도 쓰지 않는다.
 // 보내는 글은 호버와 같은 범위(제목·앞 문장·문장·단어)와 원래 결과 기록뿐이다(문단 전송 보류, ADR 0017 열린 결정 1).
 import { runAgent, AGENT_STOP_TEXT } from './agent.js';
-import { makeFollowupTools, finalizeAnswer, FORMAT_REJECTED_TEXT, STOP_REASON } from './agent-tools.js';
+import { makeFollowupTools, finalizeAnswer, strayEnglish, analogyWithoutNode, FORMAT_REJECTED_TEXT, STOP_REASON } from './agent-tools.js';
 import { REJECTED_TEXT } from './analogy-server.js';
 import { endingIssues } from './prompt.js';
 import { toExampleCandidates } from './corrections.js';
@@ -33,21 +33,80 @@ export const DIAGNOSE_CAUSES = {
   meaning: '문장 뜻을 잘못 읽었어요.',
   none: '그래프에 맞는 개념이 없었어요.'
 };
+// 원인 설명(프롬프트용). 원인은 "👎한 비유가 왜 틀렸나"이고, none만 "그래프 어디에도 맞는 개념이 없음"이다(T-234: 둘을 헷갈려
+// 더 맞는 개념으로 새 비유를 내면서 none을 고르는 일이 있었다)
 const CAUSE_HELP = {
-  structure: '후보 개념의 구조(인과·비용·위험 모양)가 문장과 달랐다',
-  tag: '맞은 추상 태그가 문장 구조와 맞지 않거나 약했다',
-  facts: '근거 개념 facts에 비유를 받칠 사실이 부족했다',
-  tone: '말투가 해요체가 아니거나 어색했다',
-  number: '근거에 없는 숫자가 비유에 들어갔다',
+  structure: '👎한 개념의 구조(인과·비용·위험 모양)가 문장과 달랐다. 다른 개념이 더 맞다',
+  tag: '👎한 개념에 맞은 추상 태그가 문장 구조와 맞지 않거나 약했다',
+  facts: '👎한 개념 facts에 비유를 받칠 사실이 부족했거나 비유가 facts와 달랐다',
+  tone: '👎한 비유의 말투가 해요체가 아니거나 어색했다',
+  number: '👎한 비유에 근거에 없는 숫자가 들어갔다',
   meaning: '문장 뜻 자체를 잘못 읽었다',
-  none: '그래프에 맞는 개념이 없다'
+  none: '그래프 어디에도 이 문장에 맞는 개념이 없다(새 비유를 내지 않는다)'
 };
-const REASON_CAUSE = { forced: 'structure', meaning: 'meaning', fact: 'facts', none: 'none' };
+// 이유 칩과 같은 뜻의 원인(칩과 진단이 맞는지 debug.chip에 남긴다, T-234)
+const REASON_CAUSE = { forced: ['structure', 'tag'], meaning: ['meaning'], fact: ['facts', 'number'], none: ['none'] };
 const REASON_TEXT = { forced: '비유가 억지예요', meaning: '뜻이 틀렸어요', fact: '사실이 틀렸어요', none: '맞는 개념이 없어요' };
 const TAG_WEAK = 0.5;      // 근거 개념의 태그 유사도가 이보다 낮으면 "태그가 약함" 단서
 const MARGIN_SMALL = 0.01; // 1·2위 점수 차가 이보다 작으면 "구조가 애매함" 단서
 
 const isObj = v => v && typeof v === 'object' && !Array.isArray(v);
+const squash = v => String(v ?? '').replace(/\s+/g, '');
+
+// 되묻기에 실을 그 개념 facts(글자 그대로 옮기라고 보여 준다)
+function factsNote(graph, nodeId) {
+  const n = graph.nodes.find(x => x.id === nodeId);
+  return `이 개념(id=${nodeId})의 facts: ${JSON.stringify(n?.facts || [])}. usedFact는 이 중 한 문장을 글자 그대로 옮기고, answer는 그 사실로만 쓴다. 이 facts가 문장 구조와 맞지 않으면 cause "none", nodeId null로 답한다.`;
+}
+
+// 이유 칩과 진단 원인이 같은 뜻인지(코드가 본 일치 여부). said는 모델이 diagnosis.chip을 적었을 때만(지금 프롬프트는 청하지 않음). 평가·debug용(T-234)
+export function chipCheck(final, reason) {
+  const said = isObj(final?.diagnosis) && ['agree', 'disagree', 'none'].includes(final.diagnosis.chip) ? final.diagnosis.chip : null;
+  const cause = parseDiagnosis(final).cause;
+  const agrees = REASON_CAUSE[reason] ? REASON_CAUSE[reason].includes(cause) : null;
+  return { reason: reason || null, said, agrees };
+}
+
+/**
+ * 검증을 지난 final에서 숨기지 않고 고칠 기회만 줄 문제(T-234, 이어 묻기 followupProblems에서 옮김). 없으면 null.
+ * - unread: 이번 실행에서 facts를 읽지 않은 개념으로 답함(facts를 실어 되묻는다)
+ * - no-fact: 개념을 댔는데 usedFact가 비었음(facts를 실어 되묻는다)
+ * - analogy-without-node: nodeId 없이 answer를 씀(원인 none이면 버려지고, 아니면 no-node로 진다)
+ * - none-with-node: 원인 none인데 개념으로 새 비유를 냄
+ * - english: 한글에 붙은 영어 낱말(원문·그래프에 없는 것)
+ * @returns {{ reasons: string[], read: string[], feedback: string } | null}
+ */
+export function diagnoseProblems({ final, graph, factsRead = new Set(), sentence = '', context = '' }) {
+  const nodeId = typeof final?.nodeId === 'string' && final.nodeId ? final.nodeId : null;
+  const answer = typeof final?.answer === 'string' ? final.answer.trim() : '';
+  if (!answer) return null;
+  const reasons = [], notes = [], read = [];
+  if (!nodeId) {
+    // 비유 모양("~로 치면" 또는 닮음 말 + 개념 이름)이 아니면 없음 설명으로 보고 넘긴다
+    if (!/로 치면/.test(answer) && !analogyWithoutNode(answer, graph)) return null;
+    // 개념 없이 비유를 씀: 원인 none이면 answer는 버려지고(비유 없음), 아니면 검증기가 no-node로 진다. 좋은 비유를 잃지 않게 한 번 되묻는다
+    reasons.push('analogy-without-node');
+    notes.push('answer를 썼는데 nodeId가 null이에요. 그 비유가 facts를 읽은 개념에서 나왔으면 nodeId에 그 id, usedFact에 그 facts 한 문장을 글자 그대로 넣고, cause는 👎한 비유가 틀린 이유(structure·tag 등)로 고른다. 이 문장에 맞는 개념이 정말 없으면 answer는 빈 문자열이다.');
+    return { reasons, read, feedback: `${notes.join(' ')} 고친 {"final": {...}} 하나로 다시 답한다.` };
+  }
+  const unread = !factsRead.has(nodeId);
+  const noFact = !squash(final.usedFact);
+  if (unread) reasons.push('unread');
+  if (noFact) reasons.push('no-fact');
+  if (unread || noFact) {
+    read.push(nodeId);
+    notes.push(`${unread ? `id=${nodeId}의 facts를 읽지 않고 답했어요.` : 'usedFact가 비었어요.'} ${factsNote(graph, nodeId)}`);
+  }
+  // 원인 none인데 개념으로 새 비유를 냄: 말풍선에 "맞는 개념이 없었어요" + 새 비유가 함께 보이는 모순
+  if (parseDiagnosis(final).cause === 'none') {
+    reasons.push('none-with-node');
+    notes.push('cause "none"은 맞는 개념이 없을 때만이에요. 새 비유를 내려면 👎한 비유가 왜 틀렸는지 다른 원인(structure·tag 등)을 고르고, 비유할 개념이 정말 없으면 answer는 빈 문자열, nodeId는 null로 답한다.');
+  }
+  const english = strayEnglish(answer, `${sentence} ${context}`, graph);
+  if (english.length) { reasons.push('english'); notes.push(`answer에 영어 낱말(${english.join(', ')})이 섞였어요. 한국어 낱말로 바꾼다.`); }
+  if (!reasons.length) return null;
+  return { reasons, read, feedback: `${notes.join(' ')} 고친 {"final": {...}} 하나로 다시 답한다.` };
+}
 const idList = v => (Array.isArray(v) ? v.filter(x => typeof x === 'string') : []);
 const num = v => (Number.isFinite(v) ? v : null);
 
@@ -78,35 +137,65 @@ export function diagnoseHints(orig = {}) {
   if (tagSim !== null && tagSim < TAG_WEAK) out.push({ cause: 'tag', text: `근거 개념의 태그 유사도가 ${tagSim.toFixed(2)}로 낮았어요.` });
   const scores = cands.map(c => num(c?.score)).filter(v => v !== null).sort((a, b) => b - a);
   if (scores.length >= 2 && scores[0] - scores[1] < MARGIN_SMALL) out.push({ cause: 'structure', text: `1·2위 후보 점수 차이가 ${(scores[0] - scores[1]).toFixed(3)}로 작았어요.` });
-  if (REASON_CAUSE[orig.reason]) out.push({ cause: REASON_CAUSE[orig.reason], text: `사용자가 고른 이유: ${REASON_TEXT[orig.reason]}` });
+  // 이유 칩은 단서에 넣지 않는다(T-234: T-221 측정에서 칩 단서가 거의 그대로 원인이 됐다). 프롬프트에 따로, 확인할 것으로 보인다
   return out;
 }
 
+// 프롬프트·되묻기 규칙 판(평가 캐시 키에 넣는다. 프롬프트나 되묻기 규칙을 바꾸면 올린다)
+export const DIAGNOSE_PROMPT_VERSION = 'T-234.3';
+// 숨기지 않고 고칠 기회만 주는 되묻기 횟수 상한(T-234, 이어 묻기 FOLLOWUP_MAX_CORRECTIONS와 같은 생각). 검증 시도 수에는 세지 않는다
+export const DIAGNOSE_MAX_CORRECTIONS = 1;
+
+// 사용자 글 끝의 순서 안내(T-234, 이어 묻기 T-224 firstStepNote에서 옮김). 진단은 늘 "다른 개념"을 찾는 일이라
+// 첫 행동 예시는 👎한 개념을 exclude에 넣은 search_graph다(결과에 facts가 함께 와서 한 번에 읽는다)
+function diagnoseStepNote(excludedIds = []) {
+  const example = `{"action": "search_graph", "args": {"text": "<문장의 핵심 구조>", "exclude": ${JSON.stringify(excludedIds)}}}`;
+  return [
+    '[순서] 1) facts를 읽는 도구 호출 → 2) 증거로 원인을 고르고, 읽은 facts로 final. 개념으로 답하려면 [지금까지]에 그 개념의 facts가 나오기 전에는 final을 내지 않는다.',
+    `facts를 아직 읽지 않았다면 이번 답은 이런 모양이다: ${example}`,
+    '맞는 개념이 없다고 판단할 때만 도구 없이 바로 final(cause "none", nodeId null)을 낸다.'
+  ].join('\n');
+}
+
+// 시스템·사용자 프롬프트. 후보 사실은 싣지 않는다(도구로 읽는다).
+// T-234: 이어 묻기(T-222·T-224)의 "답 전에 facts 읽기"·usedFact 글자 그대로·"맞는 개념 없음" 기준과 예시를 옮겼다.
+// 이유 칩은 단서 목록에서 빼 따로 보이고, 증거로 확인하라고 적는다(칩과 다른 원인을 골라도 된다). 예시는 관심사와 상관없는 구조
 export function buildDiagnosePrompt({ domain, analogyPrefix, payload = {}, orig = {}, rerun = null, excluded = [], candidates = [], hints = [], maxSteps = DIAGNOSE_MAX_STEPS }) {
   const prefix = analogyPrefix || `${domain}로 치면`;
   const system = [
     `너는 사용자가 👎한 "${domain}" 비유가 왜 틀렸는지 진단하고, 다른 개념이나 다른 각도로 더 나은 비유를 다시 만드는 도우미다.`,
-    '매 차례 JSON 객체 하나만 출력한다. 둘 중 하나다.',
+    '매 차례 JSON 객체 하나만 글자로 출력한다. 함수 호출 기능은 쓰지 않는다. 설명·코드블록 없이 둘 중 하나다.',
     '{"action": "<도구 이름>", "args": {...}}',
     '{"final": {"diagnosis": {"cause": "<원인>"}, "answer": string, "nodeId": string|null, "usedFact": string}}',
     '원인(cause)은 다음 중 하나다:',
     ...Object.entries(CAUSE_HELP).map(([k, t]) => `- "${k}": ${t}`),
     '도구:',
     '- get_node_facts {"nodeId": string}: 개념의 사실(facts)·태그·연결',
-    '- search_graph {"text": string, "exclude": [nodeId]}: 글과 구조가 비슷한 개념 찾기(exclude는 뺄 개념)',
-    '- search_by_tag {"tagId": string, "exclude": [nodeId]}: 그 추상 태그를 가진 개념',
-    '규칙:',
-    '1. 쓰지 말 개념(사용자가 👎한 개념)은 nodeId로 쓰지 않는다. 후보 개념이나 도구로 찾은 개념만 쓴다.',
-    `2. ${domain}에 관한 내용은 도구 결과·후보의 사실(facts)만 쓴다. 근거에 없는 수치, 이름, 규칙을 지어내지 않는다.`,
-    '3. nodeId에 쓴 개념의 facts 문장 하나를 usedFact에 글자 그대로 옮긴다.',
-    '4. 맞는 개념이 없으면 cause는 "none", answer는 빈 문자열, nodeId는 null이다. 억지 비유는 틀린 설명보다 나쁘다.',
-    `5. answer는 "${prefix}"로 시작하는 해요체(~요) 1~2문장, 150자 안쪽. ~습니다·~다로 끝내지 않는다.`,
-    `6. 같은 도구를 같은 인자로 두 번 부르지 않는다. 최대 ${maxSteps}차례 안에 final을 낸다.`,
-    '7. [검증 실패]가 오면 그 이유를 고쳐 final을 다시 낸다.',
-    '8. 커뮤니티 멸칭이나 실존 인물 이름·별명은 쓰지 않는다.'
+    '- search_graph {"text": string, "exclude": [nodeId]}: 글과 구조가 비슷한 개념 찾기(exclude는 뺄 개념). 결과에 facts가 함께 온다',
+    '- search_by_tag {"tagId": string, "exclude": [nodeId]}: 그 추상 태그를 가진 개념. 결과에 facts가 함께 온다',
+    '원인 진단 규칙:',
+    '1. 원인은 증거로 고른다. 증거는 [코드가 본 단서](원래 결과의 근거 검사·끝맺음·점수 기록)와 도구로 읽은 facts다.',
+    '2. [사용자가 고른 이유]는 사용자의 느낌이라 틀릴 수 있다. 증거로 확인하고, 증거가 가리키는 원인이 다르면 그 원인을 고른다. 예: 이유가 "비유가 억지예요"여도 문장에 맞는 개념이 그래프에 없으면 "none", 원래 비유가 해요체가 아니었으면 "tone", 근거에 없는 숫자가 들어갔으면 "number"다.',
+    '3. 단서 중 근거 검사(숫자·사실)와 끝맺음은 코드가 확인한 기록이다. 그 단서가 있으면 그 원인부터 본다. 점수 차·태그 유사도 단서는 약한 신호다.',
+    '근거 규칙:',
+    `4. ${domain} 개념으로 새 비유를 쓰려면 먼저 그 개념의 facts를 도구로 읽는다. 이번에 facts를 읽지 않은 개념은 nodeId로 쓰지 않는다. 후보 목록의 이름만 보고 답하지 않는다.`,
+    '5. 쓰지 말 개념(사용자가 👎한 개념)은 nodeId로 쓰지 않는다. 후보 개념이나 도구로 찾은 개념만 쓴다.',
+    '6. usedFact는 도구 결과 facts 배열의 문장 하나를 글자 그대로 복사한다. 줄이거나 바꿔 쓰거나 합치지 않는다. 개념 이름은 사실이 아니다.',
+    `7. answer의 ${domain} 내용은 도구 결과 facts에 있는 것만 쓴다. 근거에 없는 수치, 이름, 규칙을 지어내지 않는다.`,
+    '"맞는 개념 없음" 기준:',
+    '8. 문장의 핵심 구조(무엇이 무엇을 제한하거나, 키우거나, 바꾸거나, 조건으로 거는지)가 개념의 facts와 구체적으로 같을 때만 비유한다. 낱말이 겹치거나 "정해진 조건", "과정", "특별한 장소", "각자 역할", "꾸준히 해야 함" 같은 두루뭉술한 공통점은 맞는 개념이 아니다.',
+    '   - 없음인 예: 날짜·시간·장소 안내(회의는 화요일 3층에서 열린다), 사물·동물의 성질 묘사(펭귄은 날지 못한다), 생활 수칙(찬물에 손세탁), 단순한 행동(기사가 길을 안내했다).',
+    '   - 있음인 예: 다시 하려면 정해진 시간을 기다려야 하는 제한, 실패하면 가진 것을 잃는 위험을 감수하는 시도, 많이 풀릴수록 값이 떨어지는 재화.',
+    '   없으면 cause는 "none", answer는 빈 문자열, nodeId는 null, usedFact는 빈 문자열이다. 억지 비유는 틀린 설명보다 나쁘다. 더 맞는 개념을 찾아 새 비유를 내면 cause는 "none"이 아니다(👎한 개념이 왜 안 맞았는지를 고른다).',
+    '말투와 한도:',
+    `9. answer는 "${prefix}"로 시작하는 해요체(~요) 1~2문장, 150자 안쪽. ~습니다·~다로 끝내지 않는다.`,
+    `10. 같은 도구를 같은 인자로 두 번 부르지 않는다. search_graph·search_by_tag 결과에는 facts가 이미 있으니 그 개념을 get_node_facts로 다시 읽지 않는다. 최대 ${maxSteps}차례 안에 final을 낸다. 보통은 facts 읽기 한 번 뒤 바로 final이다.`,
+    '11. [검증 실패]가 오면 그 이유를 고쳐 final을 다시 낸다.',
+    '12. 커뮤니티 멸칭이나 실존 인물 이름·별명은 쓰지 않는다.'
   ].join('\n');
   const cand = candidates.map(c => `- id=${c.id} | ${c.label}${c.score != null ? ` | 점수 ${c.score}` : ''}${c.tag ? ` | 태그: ${c.tag.label} (id=${c.tag.id})` : ''}`);
   const ex = excluded.map(e => (typeof e === 'string' ? `id=${e}` : `id=${e.id} | ${e.label}`)).join(', ');
+  const exIds = excluded.map(e => (typeof e === 'string' ? e : e.id));
   const user = [
     `페이지 제목: ${payload.pageTitle || '(제목 없음)'}`,
     payload.context ? `앞 문장: ${payload.context}` : '',
@@ -123,8 +212,11 @@ export function buildDiagnosePrompt({ domain, analogyPrefix, payload = {}, orig 
     ...cand,
     hints.length ? '[코드가 본 단서]' : '',
     ...hints.map(h => `- ${h.text} (원인 후보: ${h.cause})`),
+    `[사용자가 고른 이유] ${REASON_TEXT[orig.reason] ? `${REASON_TEXT[orig.reason]} (증거로 확인할 것, 틀릴 수 있다)` : '(고르지 않음)'}`,
     '',
-    '원인을 하나 고르고, 다른 개념이나 다른 각도로 더 맞는 비유를 만든다.'
+    '증거로 원인을 하나 고르고, 다른 개념이나 다른 각도로 더 맞는 비유를 만든다. 맞는 개념이 없으면 억지로 만들지 않는다.',
+    '',
+    diagnoseStepNote(exIds)
   ].filter(s => s !== '').join('\n');
   return { system, user };
 }
@@ -153,7 +245,8 @@ export function verifyDiagnosis({ final, graph, allowed, excluded = new Set(), s
     const fb = f.grounding.reason === 'number-outside'
       ? 'answer에 facts·원문에 없는 숫자가 있어요. 숫자를 빼거나 facts의 숫자만 쓴다.'
       : 'usedFact가 그 개념 facts에 글자 그대로 없어요. facts 문장 하나를 그대로 옮긴다.';
-    return fail('grounding', fb, f.rejected, { grounding: f.grounding });
+    // T-234: 그 개념 facts를 실어 되묻는다(이어 묻기 followupProblems처럼). 다시 도구를 부르지 않아도 글자 그대로 옮길 수 있다
+    return fail('grounding', `${fb} ${factsNote(graph, nodeId)}`, f.rejected, { grounding: f.grounding, read: [nodeId] });
   }
   if (f.blocked) return fail('blocked', '쓰면 안 되는 표현이 섞였어요. 다른 말로 다시 쓴다.', f.rejected, { blocked: f.blocked });
   if (f.rejected) return fail('format', '답을 읽지 못했어요. 정한 형식으로 다시 쓴다.', f.rejected);
@@ -184,20 +277,40 @@ export async function runDiagnose({ graph, payload, orig = {}, rerun = null, dow
     });
   const hints = diagnoseHints(orig);
   const seen = new Set();
-  const tools = makeFollowupTools({ graph, searchGraph, seen });
+  const factsRead = new Set();
+  const tools = makeFollowupTools({ graph, searchGraph, seen, factsRead });
   const { system, user } = buildDiagnosePrompt({ domain: graph.domain, analogyPrefix: graph.analogyPrefix, payload, orig, rerun, excluded, candidates, hints, maxSteps });
-  const verify = async final => verifyDiagnosis({
-    final, graph, allowed: new Set([...candidates.map(c => c.id), ...seen]), excluded: excludedIds,
-    sentence: payload.sentence, context: payload.context, blocklist
-  });
+  // 검증기: 숨기는 검사(verifyDiagnosis)는 그대로. 지면 실패 이유(근거 실패면 그 개념 facts까지)를 실어 다시 묻는다(maxVerifies에 셈).
+  // 지나면 고칠 기회 되묻기(diagnoseProblems: facts 안 읽음·usedFact 빔·영어 낱말)를 한 번만, 시도 수에 세지 않고(soft) 한다(T-234)
+  let corrections = 0, passed = null;
+  const verify = async (final, { stepsLeft = 1, callsLeft = 1 } = {}) => {
+    const v = verifyDiagnosis({
+      final, graph, allowed: new Set([...candidates.map(c => c.id), ...seen]), excluded: excludedIds,
+      sentence: payload.sentence, context: payload.context, blocklist
+    });
+    for (const id of v.read || []) { factsRead.add(id); seen.add(id); }
+    if (!v.ok) return v;
+    // 되물을 차례가 없으면 그대로 통과(되묻다 상한에 닿아 답을 잃지 않게)
+    if (corrections >= DIAGNOSE_MAX_CORRECTIONS || stepsLeft < 1 || callsLeft < 1) return v;
+    const p = diagnoseProblems({ final, graph, factsRead, sentence: payload.sentence, context: payload.context });
+    if (!p) return v;
+    corrections++;
+    passed = v; // 숨김 검사를 지난 답. 고친 답이 검증에 지면 이것을 보인다
+    for (const id of p.read) { factsRead.add(id); seen.add(id); }
+    return { ok: false, soft: true, reason: p.reasons.join(','), feedback: p.feedback, diagnosis: v.diagnosis };
+  };
   const run = await runAgent({ system, user, tools, ask, maxSteps, maxCalls, budget, verify, maxVerifies });
   const found = [...seen].map(id => inGraph(id)?.label).filter(Boolean);
-  const debug = { trace: run.trace, calls: run.calls, steps: run.steps, stop: run.stop, hints: hints.map(h => h.cause) };
+  const debug = { trace: run.trace, calls: run.calls, steps: run.steps, stop: run.stop, hints: hints.map(h => h.cause), corrections, promptVersion: DIAGNOSE_PROMPT_VERSION };
+  if (run.lastFinal) debug.chip = chipCheck(run.lastFinal, orig.reason);
   const v = run.verified;
   if (v?.grounding) debug.grounding = v.grounding;
   if (v?.blocked) debug.blocked = v.blocked;
-  if (run.final && v?.ok) {
-    const r = v.value;
+  // 되묻기 뒤 답이 숨김 검사에 졌거나 상한에 닿았으면, 되묻기 전에 이미 숨김 검사를 지난 답을 보인다(T-234, 규칙 1·근거·금칙어는 지났다)
+  const okV = run.final && v?.ok ? v : passed;
+  if (okV && !(run.final && v?.ok)) debug.keptBeforeCorrection = true;
+  if (okV) {
+    const r = okV.value;
     return { diagnosis: r.diagnosis, analogy: r.analogy, evidence: r.evidence, rejected: null, note: r.analogy ? null : DIAGNOSE_NONE_TEXT, stopText: null, capped: false, found, debug };
   }
   const capped = run.stop === 'daily-cap';
@@ -232,4 +345,19 @@ export function diagnoseAction({ graph, nodeId, tagId = null, sentence, loggedIn
   const { accepted } = toExampleCandidates([{ sentence, tagId: tag, nodeId: node.id, ts: 0 }], { blockTerms, existingExamples: { [tag]: t.examples || [] } });
   if (!accepted.length) return pin;
   return { kind: 'example', nodeId: node.id, tagId: tag, tagLabel: t.label || tag, text: accepted[0].text };
+}
+
+/**
+ * 진단 말풍선의 기본 버튼(T-234). background가 회귀 확인(action.impact) 뒤 action에 붙인다.
+ * - pin 제안: 고정 하나
+ * - example 제안: 예문이 다른 문장 결과를 바꾸거나(impact.changed > 0) 회귀 확인을 못 했으면(impact 없음)
+ *   기본은 "고정만"이고 예문은 한 번 더 눌러야 한다(T-221: 예문 한 줄이 다른 문장 1위 20개를 바꾸고 정답 6개를 잃었다).
+ *   바꾸는 문장이 없으면 지금처럼 "고정하고 예문으로 넣기" 하나
+ * @returns {{ defaultKind: 'pin'|'example', confirmExample: boolean }}
+ */
+export function actionDefaults(action) {
+  if (action?.kind !== 'example') return { defaultKind: 'pin', confirmExample: false };
+  const changed = action.impact ? action.impact.changed || 0 : null;
+  if (changed === 0) return { defaultKind: 'example', confirmExample: false };
+  return { defaultKind: 'pin', confirmExample: true };
 }

@@ -8,6 +8,7 @@ import {
 } from '../../tools/eval-diagnose-lib.mjs';
 import { makeSearchGraph } from '../../tools/eval-followup-lib.mjs';
 import { mergeGraphs, embedItems } from '../../extension/lib/graph.js';
+import { DIAGNOSE_PROMPT_VERSION } from '../../extension/lib/agent-diagnose.js';
 import { hashEmbed } from '../../extension/lib/fallback-embed.js';
 import { loadInterestGraph } from '../../tools/load-graph.mjs';
 
@@ -115,6 +116,15 @@ test('measureImpact: 고정과 예문 흉내로 과거 문장 1위 변화·그 �
   assert.equal(await measureImpact({ row: { ...row, analogy: '' }, graph: GRAPH, vecs: VECS, history, q: [], retrieval: RET }), null);
 });
 
+test('syntheticHistory(T-234): upNodeId가 있으면 잘 맞던 문장 👍 기록, 고정은 검색을 바꾸지 않아 lost 0', async () => {
+  const s1 = '중앙은행이 돈을 많이 찍어내면 물가가 오르고 화폐 가치가 떨어진다.';
+  const history = syntheticHistory([{ sentence: s1, vec: hashEmbed(s1), upNodeId: 'meso_inflation' }, { sentence: 'x 문장', vec: hashEmbed('x 문장') }]);
+  assert.deepEqual(history.map(h => [h.vote, h.nodeId]), [['up', 'meso_inflation'], ['down', HISTORY_NODE]]);
+  const row = { sentence: ITEM.sentence, downNodeId: 'meso_inflation', analogy: '새 비유예요.', evidence: { nodeId: 'starforce' } };
+  const im = await measureImpact({ row, graph: GRAPH, vecs: VECS, history, q: hashEmbed(ITEM.sentence), retrieval: RET });
+  assert.equal(im.pin.lost, 0);
+});
+
 test('요약·로그 줄: 원인 분포, 보임, 위반, 채점, 회귀 확인 숫자', () => {
   const rows = [
     { id: 'a', expect: 'node', calls: 2, steps: 2, ms: 100, score: { shown: true, cause: 'structure', causeOk: true, expectOk: true, hit: true, violation: null, haeyoCode: true }, judge: { grounded: true, acceptable: true, better: 'better', forced: false, haeyo: true }, analogy: 'x', responses: [{ parsed: true }],
@@ -135,5 +145,7 @@ test('요약·로그 줄: 원인 분포, 보임, 위반, 채점, 회귀 확인 �
   assert.match(lines, /예문 흉내 뒤 1위 1\/1, 변화 2/);
   assert.match(diagnoseLogRow(s, { date: 'd', gen: ['groq/x'], judge: 'nvidia/y', embedder: 'e' }), /^\| d \| e \| 교정 진단 3 \|.*규칙 1 위반 0/);
   assert.notEqual(caseKey('g', 'e', ITEM), caseKey('g', 'e', { ...ITEM, orig: { ...ITEM.orig, analogy: '다른 비유' } }));
+  assert.ok(caseKey('g', 'e', ITEM).includes(DIAGNOSE_PROMPT_VERSION), '프롬프트 판이 바뀌면 캐시를 다시 쓰지 않는다');
+  assert.match(lines, /이유 칩: 칩과 다른 원인/);
   assert.match(judgeKey('j', { id: 'a', analogy: 'x', evidence: { nodeId: 'n' } }), /T-221/);
 });
