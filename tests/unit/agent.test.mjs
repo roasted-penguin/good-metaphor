@@ -244,3 +244,13 @@ test('runAgent verify: 검증 실패 재시도도 호출 상한 안', async () =
   assert.equal(r.calls, 1);
   assert.deepEqual(r.lastFinal, { answer: '틀림' });
 });
+
+test('runAgent verify(T-234): soft 실패는 고칠 기회 되묻기라 시도 수(maxVerifies)에 세지 않는다', async () => {
+  const { ask, calls } = scripted([{ final: { answer: '하나' } }, { final: { answer: '둘' } }, { final: { answer: '셋' } }]);
+  let n = 0;
+  const r = await runAgent({ system: 'S', user: 'U', ask, maxVerifies: 1, verify: async () => (++n === 1 ? { ok: false, soft: true, reason: 'unread', feedback: 'facts 읽기' } : { ok: true }) });
+  assert.equal(r.stop, null);
+  assert.deepEqual(r.final, { answer: '둘' });
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].user, /facts 읽기/);
+});

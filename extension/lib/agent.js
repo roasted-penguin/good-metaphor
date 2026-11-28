@@ -95,7 +95,7 @@ export const REPEAT_NOTE = '[반복] 이미 같은 인자로 불렀어요. 위 �
  * - 남은 단계·호출이 하나뿐인 차례에는 "[마지막 차례]" 문구를 붙여 final을 내게 한다(T-222).
  * - verify(final, { stepsLeft, callsLeft }) (선택, T-220 에이전트 3의 검증기. 남은 단계·호출은 T-222): { ok, reason?, feedback?, value? }를 돌려준다. 지면 실패 답과
  *   "[검증 실패] feedback"을 기록에 붙여 다시 묻는다(Reflexion식). maxVerifies번 지면 'verify'로 멈춘다.
- *   다시 묻기도 단계·호출 상한에 든다.
+ *   다시 묻기도 단계·호출 상한에 든다. 결과에 soft: true가 있으면(T-234 교정 진단의 고칠 기회 되묻기) 시도 수에 세지 않는다.
  * 돌려주는 값: { final, stop, error, trace, calls, steps, observations, verified, lastFinal }
  *   stop: null(final) | 'steps' | 'calls' | 'repeat' | 'format' | 'llm-error' | 'daily-cap' | 'verify'
  *   trace: [{ step, type: 'action'|'final'|'verify'|'format'|'stop', tool?, args?, ok?, reason?, ms, error? }] (debug.trace, 평가 도구가 읽는다)
@@ -150,7 +150,8 @@ export async function runAgent({ system, user, tools = {}, ask, maxSteps = AGENT
       verified = (await verify(act.final, { stepsLeft: maxSteps - steps, callsLeft: maxCalls - calls })) || { ok: false };
       trace.push({ step: steps, type: 'verify', ok: !!verified.ok, ...(verified.ok ? {} : { reason: verified.reason || null }), ms: now() - t1 });
       if (verified.ok) return done(act.final, null);
-      if (++verifies >= maxVerifies) return done(null, 'verify');
+      // soft(T-234): 숨길 문제가 아니라 고칠 기회만 주는 되묻기. 검증 시도 수(maxVerifies)에 세지 않는다(단계·호출 상한에는 든다)
+      if (!verified.soft && ++verifies >= maxVerifies) return done(null, 'verify');
       history.push({
         action: clip(JSON.stringify({ final: act.final }), OBS_MAX),
         result: `[검증 실패] ${verified.feedback || '검증을 통과하지 못했어요.'}`
