@@ -20,6 +20,7 @@ import { loadErrorReason } from './lib/embed-status.js';
 import { takeDailyCall } from './lib/agent.js';
 import { runFollowup, cleanQuestion } from './lib/agent-tools.js';
 import { runDiagnose, diagnoseAction } from './lib/agent-diagnose.js';
+import { tryFix, changedItems, patchVecs, verifyHistory, impactSummary } from './lib/verify-history.js';
 import { newHelperState, runHelper, helperView, mergeHelperDrafts, cleanNotes, HELPER_TEXT } from './lib/interest-helper.js';
 
 /* ───────────── 오프스크린(임베딩) ───────────── */
@@ -527,6 +528,35 @@ function cleanOrig(orig) {
   };
 }
 
+// 교정 진단 회귀 확인(T-221, ADR 0017 try_fix·verify_history). 아무것도 저장하지 않는다.
+// 고정(pick) 기록을 기록 사본에, 로그인이면 내 태그 예문을 오버레이 사본에 적용하고(tryFix),
+// 예문으로 바뀐 태그·노드 글만 임베딩해 벡터 사본을 만든 뒤, 이 기기의 과거 👎·고정 문장(벡터 있는 것)을 조치 전·후로 다시 검색한다.
+// LLM 호출은 없다. 임베딩은 대상 문장 1회 + (예문일 때) 바뀐 항목만
+async function historyImpact({ graph, common, session, action, sentence, downNodeId, blockTerms }) {
+  const admin = await getAdminConfig();
+  const [{ vecs }, all, { overlay }] = await Promise.all([ensureGraphVectors(graph), feedbackStore.get(), session ? getSessionAndOverlay() : { overlay: null }]);
+  const records = feedbackForGraph(all, graph);
+  const sentenceHash = await sentenceHashOf(sentence);
+  const vec = await queryVector(sentence);
+  const record = {
+    id: 'try-fix', ts: Date.now(), sentenceHash, sentence, nodeId: downNodeId && graph.nodes.some(n => n.id === downNodeId) ? downNodeId : null,
+    tagId: null, vote: 'pick', pickedNodeId: action.nodeId, pickedTagId: action.tagId, ...(vec ? { vec } : {})
+  };
+  const fix = tryFix({ records, record, common, overlay: session ? normalizeOverlay(overlay) : null, blockTerms, commonTagIds: new Set(common.tags.map(t => t.id)) });
+  let after = { graph, vecs, records: fix.records };
+  if (fix.exampleChanged) {
+    const items = changedItems(graph, fix.graph, admin.retrieval);
+    const vectors = items.length ? (await offscreen('embed', { texts: items.map(it => it.text), kind: 'passage' })).vectors : [];
+    after = { graph: fix.graph, vecs: patchVecs(vecs, items, vectors), records: fix.records };
+  }
+  const exclude = reportedNodes(records, graph);
+  const result = verifyHistory({
+    before: { graph, vecs, records }, after, retrieval: admin.retrieval, exclude,
+    target: vec ? { sentenceHash, sentence, vec, nodeId: action.nodeId } : null
+  });
+  return impactSummary(result, { kind: action.kind, graph: after.graph });
+}
+
 // 진단 한 번. 쓰기는 하지 않는다(제안 action만 돌려주고, 사용자가 누르면 agent:diagnose-apply)
 async function diagnose({ payload, orig, rerun, downNodeId }) {
   const t0 = Date.now();
@@ -547,6 +577,11 @@ async function diagnose({ payload, orig, rerun, downNodeId }) {
   const action = r.analogy && r.evidence
     ? diagnoseAction({ graph, nodeId: r.evidence.nodeId, sentence: p.sentence, loggedIn: !!session, commonTagIds: new Set(common.tags.map(t => t.id)), blockTerms: blocklist })
     : null;
+  // 쓰기 전에 회귀 확인(T-221): 조치를 사본에 적용해 과거 피드백 문장의 1위가 바뀌는지 본다. 실패해도 진단 결과는 그대로
+  if (action) {
+    try { action.impact = await keepAlive(historyImpact({ graph, common, session, action, sentence: p.sentence, downNodeId: down, blockTerms: blocklist })); }
+    catch (e) { console.warn('[diagnose] 회귀 확인을 못 했어요', e); action.impact = null; }
+  }
   return { ...base, ...r, action, downNodeId: down || null, debug: { ...r.debug, provider: deps.providerText(), fallbacks: deps.state.fallbacks, ms: Date.now() - t0 } };
 }
 

@@ -819,7 +819,9 @@ test('교정 진단(T-220): 로그아웃이면 내 태그 예문을 쓸 수 없�
   const r = await send({ type: 'agent:diagnose', payload: { sentence: FOCUS_SENTENCE }, orig: { analogy: '메이플로 치면 메소와 같아요.', evidence: { nodeId: 'meso', nodeLabel: '메소' }, candidates: [{ id: 'meso' }, { id: 'u:focus' }] }, downNodeId: 'meso' });
   expect(r.ok).toBe(true);
   expect(r.data.evidence.nodeId).toBe('u:focus');
-  expect(r.data.action).toEqual({ kind: 'example', nodeId: 'u:focus', tagId: 'u_focus', tagLabel: '몰입 시간', text: FOCUS_MASKED });
+  // 회귀 확인(T-221) 결과 action.impact 가 함께 실린다 — 나머지 필드만 본다
+  expect(r.data.action).toMatchObject({ kind: 'example', nodeId: 'u:focus', tagId: 'u_focus', tagLabel: '몰입 시간', text: FOCUS_MASKED });
+  expect(r.data.action.impact).toBeTruthy();
   expect((await send({ type: 'overlay:get' })).data.tags[0].examples, '누르기 전에는 쓰지 않는다').toEqual(['손으로 적은 예문은 그대로 남아야 한다.']);
   const ap = await send({ type: 'agent:diagnose-apply', kind: 'example', sentence: FOCUS_SENTENCE, downNodeId: 'meso', nodeId: 'u:focus' });
   expect(ap.ok).toBe(true);

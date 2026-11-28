@@ -475,6 +475,7 @@
         .dg-open { margin-top: 6px; }
         .dg { max-height: 240px; overflow-y: auto; }
         .dg-ex::before { content: "“"; } .dg-ex::after { content: "”"; }
+        .dg-warn { color: var(--accent); } .dg-warn-ex { padding-left: 8px; }
       </style>
       <div class="box" role="dialog" aria-live="polite"></div>`;
     box = shadow.querySelector('.box');
@@ -657,6 +658,11 @@
       h += `<div class="row"><span class="label">다시 보면</span><span class="analogy">${esc(d.analogy)}</span></div>`;
       if (d.evidence) h += `<div class="chips"><span class="chip ${d.evidence.source === 'user' ? 'user' : ''}">근거: ${esc(d.evidence.nodeLabel)}</span></div>`;
       const a = d.action;
+      // 회귀 확인(T-221): 누르기 전에 이 조치가 다른 문장 결과를 바꾸는지 background가 잰 한 줄(고정 문구)
+      if (a?.impact?.note && !dg.applied) {
+        h += `<div class="muted note dg-warn">${esc(a.impact.note)}</div>`;
+        for (const s of a.impact.samples || []) h += `<div class="muted note dg-warn-ex">${esc(s.sentence)}: ${esc(s.from)} → ${esc(s.to)}</div>`;
+      }
       if (dg.applied) {
         h += `<div class="fbbar dg-done"><span>${dg.applied.kind === 'example' ? '고정하고 내 태그 예문으로 넣었어요' : '이 문장은 이 개념으로 고정했어요'}</span><button data-act="dg-undo">되돌리기</button></div>`;
       } else if (a?.kind === 'example') {
