@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from app.config import load_common_graph
-from app.extract import build_extraction_config
+from app.extract import TAG_LINK_MARK, build_extraction_config
 from tools import ab_extract as ab
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -304,5 +304,148 @@ def test_run_ab_prompts_resume_abort_and_deadline(tmp_path):
         fake.chat_status = 404  # 모델을 안 받음
         ab.run_ab(["n"], [False], 2, tmp_path, base=fake.url)
         assert len(ab._load_rows(tmp_path / "rows.jsonl")) == 4  # 실패 줄을 남기지 않음
+    finally:
+        fake.stop()
+
+
+# ── 2단계(T-233) ─────────────────────────────────────
+
+
+def test_combo_key_suffixes_two_steps():
+    assert ab.combo_key("gemma4:12b", False, "v1", "one") == "gemma4:12b think=off"
+    assert ab.combo_key("gemma4:12b", False, "v1", "two") == "gemma4:12b think=off steps=two"
+    assert ab.combo_key("m", False, "v2", "two") == "m think=off prompt=v2 steps=two"
+
+
+def test_main_rejects_unknown_steps(tmp_path):
+    with pytest.raises(SystemExit):
+        ab.main(["--steps", "three", "--out", str(tmp_path)])
+
+
+def _two_row(step2, ents=None, rels=None, prompt="v1"):
+    return {"steps": "two", "prompt": prompt, "step1Seconds": 100.0, "step2Seconds": 20.0, "seconds": 120.0,
+            "entitiesRaw": ents if ents is not None else [
+                {"name": "몬스터파크", "type": "게임시스템"}, {"name": "결정석", "type": "아이템"}],
+            "relationshipsRaw": rels or [], "step2": step2}
+
+
+def test_apply_steps_adds_step2_links_and_drops_example_copies(vocab, graph):
+    text = "몬스터파크는 하루 입장 횟수가 정해진 사냥터다."
+    row = _two_row([
+        {"entity": "몬스터파크", "seconds": 10.0,
+         "content": json.dumps({"tags": [{"label": "기간당 한도", "confidence": 0.9, "evidence": "하루 입장 횟수가 정해진"},
+                                          {"label": "단계적 해금", "confidence": 0.3, "evidence": "사냥터"}]},
+                               ensure_ascii=False)},
+    ])
+    ents, rels, info = ab.apply_steps(row, text, vocab, graph)
+    assert [e["name"] for e in ents] == ["몬스터파크", "기간당 한도"]  # 결정석은 예시 베낌으로 버림
+    assert rels == [{"source": "몬스터파크", "target": "기간당 한도", "keywords": "추상구조",
+                     "description": "하루 입장 횟수가 정해진"}]
+    assert info["exampleDropped"] == ["결정석"] and info["linkedByStep2"] == 1 and info["added"] == 1
+    assert info["why"]["low"] == 1 and info["calls"] == 1 and info["callFails"] == 0
+    m = ab.chunk_metrics(text, ents, rels, vocab, example_names=ab.example_entity_names())
+    assert m["gameSystems"] == 1 and m["linkedSystems"] == 1 and m["copiedExamples"] == []
+    # 문턱을 낮추면 둘 다(표만 다시 계산, 모델 없이)
+    _, rels, _ = ab.apply_steps(row, text, vocab, graph, threshold=0.2)
+    assert len(rels) == 2
+
+
+def test_apply_steps_counts_failed_calls_and_passes_one_step_rows(vocab, graph):
+    row = _two_row([{"entity": "몬스터파크", "seconds": 600.0, "error": "ExtractConnectionError: ReadTimeout"},
+                    {"entity": "몬스터파크", "seconds": 3.0, "content": "모르겠어요"}])
+    ents, rels, info = ab.apply_steps(row, "몬스터파크", vocab, graph)
+    assert info["calls"] == 2 and info["callFails"] == 2 and rels == []
+    one = {"entitiesRaw": [{"name": "결정석", "type": "아이템"}], "relationshipsRaw": []}
+    assert ab.apply_steps(one, "x", vocab, graph) == (one["entitiesRaw"], [], {})  # 한 단계 줄은 그대로
+
+
+def test_run_two_records_step_timing_and_one_call_per_system(vocab):
+    calls = []
+
+    async def chat(text):
+        return {"message": {"content": json.dumps({"entities": [
+            {"name": "스타포스 강화", "type": "게임시스템"}, {"name": "HEXA 매트릭스", "type": "게임시스템"},
+            {"name": "메소", "type": "재화"}], "relationships": []}, ensure_ascii=False)}}
+
+    async def tag_chat(user):
+        calls.append(user)
+        return {"message": {"content": '{"tags": []}'}, "eval_count": 5}
+
+    r = ab.run_two(chat, tag_chat, "스타포스 강화와 HEXA 매트릭스", vocab)
+    assert [c["entity"] for c in r["step2"]] == ["스타포스 강화", "HEXA 매트릭스"] and len(calls) == 2
+    assert r["seconds"] == pytest.approx(r["step1Seconds"] + r["step2Seconds"])
+    assert all(c["content"] == '{"tags": []}' and c["outputTokens"] == 5 for c in r["step2"])
+
+    async def broken(text):
+        return {"message": {"content": "아님"}}
+
+    r = ab.run_two(broken, tag_chat, "글", vocab)
+    assert r["error"].startswith("parse") and r["step2"] == [] and len(calls) == 2  # 1단계 실패면 2단계 없음
+
+
+def test_run_two_aborts_when_mac_drops_during_step2(vocab):
+    import httpx
+
+    from app.extract_worker import ExtractConnectionError
+
+    async def chat(text):
+        return {"message": {"content": '{"entities": [{"name": "파티", "type": "게임시스템"}], "relationships": []}'}}
+
+    async def down(user):
+        raise ExtractConnectionError("끊김") from httpx.ConnectError("refused")
+
+    r = ab.run_two(chat, down, "파티", vocab)
+    assert r["abort"] is True and "step2" not in r
+
+
+def test_run_ab_two_steps_rows_resume_and_report(tmp_path):
+    """가짜 Ollama로 --steps two: 줄에 단계 정보, 2단계는 게임시스템마다 한 번, 이어 돌리기, 표에 2단계 표."""
+    from tests.test_extract_worker import FakeOllama
+
+    fake = FakeOllama()
+    # 1단계: 시스템 둘(태그 연결 없음) + 원문에 없는 예시 엔티티 결정석(베낌, 2단계로 묻지 않고 버림)
+    fake.extraction = {"entities": [{"name": "레벨", "type": "게임시스템"}, {"name": "파티", "type": "게임시스템"},
+                                    {"name": "결정석", "type": "아이템"}], "relationships": []}
+    fake.start()
+    try:
+        ab.run_ab(["m"], [False], 2, tmp_path, base=fake.url, steps=["one", "two"])
+        rows = ab._load_rows(tmp_path / "rows.jsonl")
+        assert [(r["combo"], r["steps"]) for r in rows] == [("m think=off", "one")] * 2 + [("m think=off steps=two", "two")] * 2
+        two = [r for r in rows if r["steps"] == "two"]
+        assert all([c["entity"] for c in r["step2"]] == ["레벨", "파티"] for r in two)
+        assert all(r["step1Seconds"] >= 0 and r["step2Seconds"] >= 0 and "step2" not in o for r in two for o in rows[:2])
+        tag_calls = [c for c in fake.chat_calls if c["messages"][0]["content"].startswith(TAG_LINK_MARK)]
+        assert len(tag_calls) == 4 and all(c["format"] == "json" for c in tag_calls)
+        assert all("[개념] 레벨 (게임시스템)" in c["messages"][1]["content"] for c in tag_calls[::2])
+        n = len(fake.chat_calls)
+        ab.run_ab(["m"], [False], 2, tmp_path, base=fake.url, steps=["one", "two"])  # 이어 돌리기: 할 것 없음
+        assert len(fake.chat_calls) == n
+
+        table, summaries, _ = ab.report(tmp_path, 2)
+        st = summaries["m think=off steps=two"]["steps"]
+        assert st["calls"] == 4 and st["callFails"] == 0 and st["added"] == 4  # 확률형 강화(0.9)만, 0.4·목록 밖은 버림
+        assert st["why"]["low"] == 4 and st["why"]["outside"] == 4 and st["exampleDropped"] == 2
+        assert st["linkedByStep2"] == 4
+        assert "| m think=off steps=two |" in table and "2단계 호출(실패)" in table
+        assert summaries["m think=off"]["systemLinkRate"] == 0.0  # 한 단계: 연결 없음
+        assert summaries["m think=off steps=two"]["systemLinkRate"] == 1.0
+        assert summaries["m think=off steps=two"]["copiedExamples"] == 0 and summaries["m think=off"]["copiedExamples"] == 2
+        # 문턱만 바꿔 다시(모델 호출 없음)
+        _, summaries, _ = ab.report(tmp_path, 2, threshold=0.3)
+        assert summaries["m think=off steps=two"]["steps"]["added"] == 8 and len(fake.chat_calls) == n
+    finally:
+        fake.stop()
+
+
+def test_run_ab_two_steps_stops_without_row_when_mac_drops_in_step2(tmp_path):
+    from tests.test_extract_worker import FakeOllama
+
+    fake = FakeOllama()
+    fake.start()
+    try:
+        fake.extraction = {"entities": [{"name": "레벨", "type": "게임시스템"}], "relationships": []}
+        fake.die_on_call = 3  # 데움 1 → 1단계 1 → 2단계에서 끊김
+        ab.run_ab(["m"], [False], 2, tmp_path, base=fake.url, steps=["two"])
+        assert ab._load_rows(tmp_path / "rows.jsonl") == []
     finally:
         fake.stop()

@@ -16,6 +16,7 @@ from pathlib import Path
 import pytest
 
 from app import extract_worker as ew
+from app.extract import TAG_LINK_MARK
 from app.config import Settings, load_common_graph
 from app.seedmeta import WorkspaceError
 
@@ -37,6 +38,20 @@ def _free_port() -> int:
         return s.getsockname()[1]
 
 
+def fake_tag_reply(fake: "FakeOllama", user: str) -> str:
+    """2단계 기본 답: 확률형 강화(0.9, 근거 = 청크 앞 12자) + 단계별 비용 증가(0.4, 낮은 확신) + 목록 밖 라벨."""
+    text = user.split("[입력]\n", 1)[1].split("\n\n[개념]", 1)[0]
+    concept = user.split("[개념] ", 1)[1].split("\n", 1)[0]
+    if fake.tag_content is not None:
+        return fake.tag_content(text, concept)
+    ev = text[:12]
+    return json.dumps({"tags": [
+        {"label": "확률형 강화", "confidence": 0.9, "evidence": ev},
+        {"label": "단계별 비용 증가", "confidence": 0.4, "evidence": ev},
+        {"label": "목록밖구조", "confidence": 0.95, "evidence": ev},
+    ]}, ensure_ascii=False)
+
+
 class FakeOllama:
     """/api/tags 와 /api/chat 만 흉내 낸다.
 
@@ -56,6 +71,10 @@ class FakeOllama:
         self.no_structured_output = False
         # True면 정상 응답을 코드 펜스와 앞 설명으로 감싼다(JSON 모드 없이 답하는 모델 흉내)
         self.fenced = False
+        # 2단계 태그 연결 요청(system이 TAG_LINK_MARK로 시작, T-233)의 답을 바꾸려면 (청크 글, 개념 줄) → content
+        self.tag_content = None
+        # dict면 1단계 추출 요청에 이 {"entities", "relationships"}로 답한다(기본은 아래 스타포스 강화 응답)
+        self.extraction = None
         self._server: ThreadingHTTPServer | None = None
         self._thread: threading.Thread | None = None
         self._stopper: threading.Thread | None = None
@@ -130,8 +149,15 @@ class FakeOllama:
                     self._json(501, {"error": "structured output is unavailable"})
                     return
                 user = body["messages"][-1]["content"]
+                if body["messages"][0]["content"].startswith(TAG_LINK_MARK):
+                    content = fake_tag_reply(fake, user)
+                    self._json(200, {"model": body.get("model"), "message": {"role": "assistant", "content": content},
+                                     "done": True, "prompt_eval_count": 900, "eval_count": 40})
+                    return
                 if "깨진응답" in user:
                     content = "죄송해요, 지금은 못 해요."
+                elif fake.extraction is not None:
+                    content = json.dumps(fake.extraction, ensure_ascii=False)
                 else:
                     content = json.dumps({
                         "entities": [

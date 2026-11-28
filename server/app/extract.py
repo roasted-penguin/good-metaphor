@@ -304,3 +304,188 @@ def filter_extraction(entities: Iterable[Mapping[str, Any]], relationships: Iter
         and _norm_name(_get(r, "tgt_id", "target")) not in dropped
     ]
     return kept, rels
+
+
+# --- 예시 베낌 거름(T-233) ---
+# T-210 실측: GGUF 모델이 프롬프트 예시의 엔티티(입력에 없는 '결정석' 등)나 설명 문장을 그대로 옮겨 쓰는 일이 1~2건.
+
+def _flat(s: Any) -> str:
+    return "".join(str(s or "").split())
+
+
+def example_bodies(prompt: str = DEFAULT_PROMPT) -> list[dict[str, list[dict[str, str]]]]:
+    """추출 프롬프트 예시의 출력 JSON들({"entities", "relationships"}). 프롬프트에 들어가는 글에서 그대로 읽는다."""
+    return [json.loads(ex.split("출력:\n", 1)[1]) for ex in _examples(prompt)]
+
+
+def filter_example_copies(text: str, entities: Iterable[Mapping[str, Any]],
+                          relationships: Iterable[Mapping[str, Any]],
+                          prompt: str = DEFAULT_PROMPT) -> tuple[list[Any], list[Any], list[str]]:
+    """프롬프트 예시를 베낀 엔티티·관계를 버린다. 반환: (남은 엔티티, 남은 관계, 버린 엔티티 이름).
+
+    버리는 것: (1) 이름이 예시 게임 개념(추상구조 제외)과 같은데 입력 글에 없는 엔티티,
+    (2) 설명이 예시 설명과 글자(공백 무시)까지 같은데 그 설명이 입력 글에 없는 엔티티·관계,
+    (3) 버린 엔티티에 걸린 관계. 추상구조 라벨은 통제 어휘라 이름만으로는 베낌으로 보지 않는다.
+    비교는 공백을 지운 글자로 한다. 입력은 바꾸지 않는다."""
+    abstract = _norm_type(TAG_ENTITY_TYPE)
+    bodies = example_bodies(prompt)
+    ex_names = {_flat(_norm_name(e["name"])) for b in bodies for e in b["entities"] if _norm_type(e["type"]) != abstract}
+    ex_descs = {_flat(x["description"]) for b in bodies for x in b["entities"] + b["relationships"]}
+    flat_text = _flat(text)
+
+    def copied_desc(obj: Mapping[str, Any]) -> bool:
+        d = _flat(_get(obj, "description"))
+        return bool(d) and d in ex_descs and d not in flat_text
+
+    kept: list[Any] = []
+    kept_names: set[str] = set()
+    dropped: list[str] = []
+    for e in entities:
+        name = _norm_name(_get(e, "entity_name", "name"))
+        fname = _flat(name)
+        if (fname in ex_names and fname not in flat_text) or copied_desc(e):
+            if name not in dropped:
+                dropped.append(name)
+        else:
+            kept.append(e)
+            kept_names.add(name)
+    gone = set(dropped) - kept_names
+    rels = [
+        r for r in relationships
+        if not copied_desc(r)
+        and _norm_name(_get(r, "src_id", "source")) not in gone
+        and _norm_name(_get(r, "tgt_id", "target")) not in gone
+    ]
+    return kept, rels, [n for n in dropped if n in gone]
+
+
+# --- 2단계 추출: 게임시스템마다 태그 연결만 따로 묻기(T-233) ---
+# T-210까지: 한 번의 추출 호출로는 게임시스템 연결률이 45%가 한계(관문 70%). 1단계(위 추출, 판본 그대로)가 뽑은
+# 게임시스템 엔티티마다 짧은 프롬프트로 "이 개념의 구조가 통제 어휘 중 무엇과 맞는지, 입력 글만 근거로"를 묻고,
+# 확신(confidence)이 문턱 이상이고 근거 구절이 입력 글에 그대로 있는 답만 추상구조 관계로 더한다.
+# 규칙 9: 라벨 목록은 tag_lines(=vocabulary_tags) 하나에서 만들고, 목록 밖 라벨은 버린다.
+# 예시는 넣지 않는다(예시 베낌을 새로 만들지 않게). 맥 밤 시간창의 인덱싱 전용이라 호버(규칙 8)와 상관없다.
+
+TAG_LINK_TYPES: tuple[str, ...] = ("게임시스템",)  # 관문 분모(ab_extract SYSTEM_TYPE)와 같은 유형만 묻는다
+TAG_LINK_THRESHOLD = 0.7
+TAG_LINK_MAX = 2  # 개념당 태그 수 상한(v2 관계 규칙의 "1~2개"와 같음)
+TAG_LINK_MARK = "[태그 연결]"  # system 프롬프트 첫머리 표지(테스트 가짜 Ollama가 이걸로 2단계 요청을 알아본다)
+TAG_LINK_KEYWORDS = "추상구조"
+
+
+def tag_link_system_prompt(graph: Mapping[str, Any]) -> str:
+    """2단계 system 프롬프트: 개념 하나 → 맞는 통제 어휘 라벨 0~2개(JSON)."""
+    return "\n".join([
+        f"{TAG_LINK_MARK} 너는 메이플스토리 문서의 게임 개념 하나가 아래 [통제 어휘] 구조 중 무엇과 맞는지 고른다.",
+        "근거는 [입력] 글뿐이다. 입력이 그 개념의 규칙·조건·비용·제한을 직접 말할 때만 고른다. 게임 지식으로 짐작하지 않는다.",
+        f"라벨은 목록에 있는 글자 그대로 쓰고 0~{TAG_LINK_MAX}개만 고른다. 맞는 것이 없으면 빈 목록을 낸다.",
+        "confidence는 0~1 사이 숫자(입력이 그 구조를 분명히 말하면 0.9 이상, 짐작이면 0.5 이하).",
+        "evidence는 그렇게 판단한 입력 구절을 한 글자도 바꾸지 않고 옮긴다(60자 이내).",
+        'JSON 객체 하나만 출력한다: {"tags": [{"label": "...", "confidence": 0.0, "evidence": "..."}]}',
+        "",
+        "[통제 어휘]",
+        *tag_lines(graph.get("tags", [])),
+    ])
+
+
+def tag_link_user(text: str, entity: Mapping[str, Any]) -> str:
+    """2단계 user 글: 청크 원문 + 물을 개념(이름·유형·1단계 설명)."""
+    name = _get(entity, "name", "entity_name") or ""
+    etype = _get(entity, "type", "entity_type") or ""
+    desc = _get(entity, "description") or ""
+    return "\n".join([
+        "[입력]", str(text), "",
+        f"[개념] {name} ({etype})" + (f": {desc}" if desc else ""),
+        "(개념 설명은 1단계 추출이 쓴 참고일 뿐이다. 근거는 [입력]에서만 찾는다.)",
+    ])
+
+
+def tag_link_targets(entities: Iterable[Mapping[str, Any]],
+                     relationships: Iterable[Mapping[str, Any]], vocabulary: Iterable[str]) -> list[dict[str, Any]]:
+    """2단계로 물을 개념: filter_extraction 뒤 남은 TAG_LINK_TYPES 엔티티(정규화 이름 하나로, 먼저 나온 것)."""
+    kept, _ = filter_extraction(entities, relationships, vocabulary)
+    want = {_norm_type(t) for t in TAG_LINK_TYPES}
+    out: list[dict[str, Any]] = []
+    seen: set[str] = set()
+    for e in kept:
+        name = _norm_name(_get(e, "entity_name", "name"))
+        if name and _norm_type(_get(e, "entity_type", "type")) in want and name not in seen:
+            seen.add(name)
+            out.append({"name": name, "type": str(_get(e, "entity_type", "type")),
+                        "description": str(_get(e, "description") or "")})
+    return out
+
+
+def parse_tag_links(content: str) -> list[dict[str, Any]]:
+    """2단계 응답 → [{"label", "confidence", "evidence"}](모양만 맞춘 원본, 거르기 전). JSON이 아니면 ValueError.
+
+    {"tags": [...]} 말고 맨 배열이나 {"labels": [...]}도 받는다. confidence가 숫자가 아니면 0으로 본다."""
+    s = (content or "").strip()
+    data: Any = None
+    fence_start, fence_end = s.find("{"), s.rfind("}")
+    for cand in (s, s[s.find("["):s.rfind("]") + 1] if "[" in s else "",
+                 s[fence_start:fence_end + 1] if 0 <= fence_start < fence_end else ""):
+        if not cand:
+            continue
+        try:
+            data = json.loads(cand)
+            break
+        except ValueError:
+            continue
+    else:
+        raise ValueError("태그 연결 응답이 JSON이 아니에요.")
+    items = data if isinstance(data, list) else (data.get("tags") or data.get("labels") or []) if isinstance(data, dict) else []
+    if not isinstance(items, list):
+        raise ValueError("태그 연결 응답에 tags 배열이 없어요.")
+    out = []
+    for it in items:
+        if isinstance(it, str):
+            it = {"label": it}
+        if not isinstance(it, dict):
+            continue
+        try:
+            conf = float(it.get("confidence"))
+        except (TypeError, ValueError):
+            conf = 0.0
+        out.append({"label": str(it.get("label") or "").strip(), "confidence": conf,
+                    "evidence": str(it.get("evidence") or "").strip()})
+    return out
+
+
+def select_tag_links(items: Iterable[Mapping[str, Any]], text: str, vocabulary: Iterable[str],
+                     threshold: float = TAG_LINK_THRESHOLD, max_tags: int = TAG_LINK_MAX,
+                     require_evidence: bool = True) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """parse_tag_links 결과에서 쓸 것만: 통제 어휘 라벨(규칙 9) · confidence ≥ threshold ·
+    (require_evidence면) evidence가 입력 글에 공백 무시 그대로 있음. 같은 라벨은 한 번, confidence 높은 순 max_tags개.
+    반환: (고른 것 [{"label"(통제 어휘 원래 글자), "confidence", "evidence"}], 버린 이유별 수)."""
+    labels = {_flat(_norm_name(v)): v for v in vocabulary}
+    flat_text = _flat(text)
+    why = {"outside": 0, "low": 0, "evidence": 0, "dup": 0, "over": 0}
+    ok: list[dict[str, Any]] = []
+    for it in sorted(items, key=lambda x: -float(x.get("confidence") or 0)):
+        label = labels.get(_flat(_norm_name(it.get("label"))))
+        if label is None:
+            why["outside"] += 1
+        elif float(it.get("confidence") or 0) < threshold:
+            why["low"] += 1
+        elif require_evidence and (not _flat(it.get("evidence")) or _flat(it.get("evidence")) not in flat_text):
+            why["evidence"] += 1
+        elif any(x["label"] == label for x in ok):
+            why["dup"] += 1
+        elif len(ok) >= max_tags:
+            why["over"] += 1
+        else:
+            ok.append({"label": label, "confidence": float(it["confidence"]), "evidence": str(it.get("evidence") or "")})
+    return ok, why
+
+
+def tag_link_additions(entity_name: str, selected: Iterable[Mapping[str, Any]],
+                       graph: Mapping[str, Any]) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
+    """고른 태그 → 1단계 결과에 더할 (추상구조 엔티티, 관계)(LLM JSON 모양). 관계 설명은 근거 구절."""
+    desc = {t["label"]: t.get("desc") or "" for t in vocabulary_tags(graph.get("tags", []))}
+    ents, rels = [], []
+    for s in selected:
+        ents.append({"name": s["label"], "type": TAG_ENTITY_TYPE, "description": desc.get(s["label"], "")})
+        rels.append({"source": entity_name, "target": s["label"], "keywords": TAG_LINK_KEYWORDS,
+                     "description": s.get("evidence") or ""})
+    return ents, rels
