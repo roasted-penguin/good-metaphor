@@ -11,6 +11,21 @@ export function addRecord(list, record) {
   return next.length > FEEDBACK_MAX ? next.slice(next.length - FEEDBACK_MAX) : next;
 }
 
+// 👍 기록 문장 벡터 상한(T-234 판정). 👍는 교정 진단 회귀 확인(verify_history, 최근 200문장)에서 "잘 맞던 문장"으로만 쓰이므로
+// 최근 것만 벡터를 남긴다. 768차원(소수 4자리) 한 건이 약 5KB라 100건이면 약 0.5MB
+export const UP_VEC_MAX = 100;
+/** 최근 max개 👍 기록만 vec를 남기고 그 전 👍의 vec는 뗀다(👎·고정 벡터는 그대로). 바뀐 것이 없으면 받은 배열 그대로 */
+export function capUpVectors(list, max = UP_VEC_MAX) {
+  let kept = 0, changed = false;
+  const out = [...list];
+  for (let i = out.length - 1; i >= 0; i--) {
+    const r = out[i];
+    if (r?.vote !== 'up' || !r.vec) continue;
+    if (++kept > max) { const { vec, ...rest } = r; out[i] = rest; changed = true; }
+  }
+  return changed ? out : list;
+}
+
 export function removeRecord(list, id) {
   return list.filter(r => r.id !== id);
 }

@@ -640,9 +640,12 @@
       return render({ ...view, dg: { ...dg, applying: false, applied: null, applyError: res?.ok ? '' : (res?.error || '되돌리지 못했어요.') } });
     }
     if (!d.action) return;
+    // 예문이 다른 문장을 바꾸면(T-234) 예문은 한 번 더 눌러야 한다: dg-ex-ask는 확인 줄만 연다
+    if (act === 'dg-ex-ask') return render({ ...view, dg: { ...dg, exAsk: true } });
+    const kind = act === 'dg-apply-pin' ? 'pin' : act === 'dg-apply-ex' ? 'example' : d.action.kind;
     const next = { ...dg, applying: true };
     render({ ...view, dg: next });
-    const res = await ask('agent:diagnose-apply', { kind: d.action.kind, sentence: current.payload.sentence, downNodeId: d.downNodeId, nodeId: d.action.nodeId, provider: d.debug?.provider || '', topHost });
+    const res = await ask('agent:diagnose-apply', { kind, sentence: current.payload.sentence, downNodeId: d.downNodeId, nodeId: d.action.nodeId, provider: d.debug?.provider || '', topHost });
     if (!current || current.key !== key || view?.dg !== next) return;
     render({ ...view, dg: { ...dg, applying: false, applied: res?.ok ? res.data : null, applyError: res?.ok ? '' : (res?.error || '저장하지 못했어요.') } });
   }
@@ -659,17 +662,32 @@
       if (d.evidence) h += `<div class="chips"><span class="chip ${d.evidence.source === 'user' ? 'user' : ''}">근거: ${esc(d.evidence.nodeLabel)}</span></div>`;
       const a = d.action;
       // 회귀 확인(T-221): 누르기 전에 이 조치가 다른 문장 결과를 바꾸는지 background가 잰 한 줄(고정 문구)
-      if (a?.impact?.note && !dg.applied) {
-        h += `<div class="muted note dg-warn">${esc(a.impact.note)}</div>`;
-        for (const s of a.impact.samples || []) h += `<div class="muted note dg-warn-ex">${esc(s.sentence)}: ${esc(s.from)} → ${esc(s.to)}</div>`;
-      }
+      const warn = im => {
+        if (!im?.note) return '';
+        let w = `<div class="muted note dg-warn">${esc(im.note)}</div>`;
+        for (const s of im.samples || []) w += `<div class="muted note dg-warn-ex">${esc(s.sentence)}: ${esc(s.from)} → ${esc(s.to)}</div>`;
+        return w;
+      };
+      const dis = dg.applying ? ' disabled' : '';
       if (dg.applied) {
         h += `<div class="fbbar dg-done"><span>${dg.applied.kind === 'example' ? '고정하고 내 태그 예문으로 넣었어요' : '이 문장은 이 개념으로 고정했어요'}</span><button data-act="dg-undo">되돌리기</button></div>`;
+      } else if (a?.kind === 'example' && a.confirmExample) {
+        // 예문이 다른 문장 결과를 바꾸면(또는 확인을 못 했으면) 기본은 고정만, 예문은 한 번 더 눌러야(T-234)
+        h += warn(a.pinImpact);
+        h += `<div class="chips"><button class="chip alt" data-act="dg-apply-pin"${dis}>이 비유로 고정</button></div>`;
+        if (!dg.exAsk) h += `<div class="chips"><button class="chip" data-act="dg-ex-ask"${dis}>예문으로도 넣기…</button></div>`;
+        else {
+          h += warn(a.impact) || '<div class="muted note dg-warn">다른 문장에 주는 영향을 확인하지 못했어요.</div>';
+          h += `<div class="ask">그래도 내 태그 '${esc(a.tagLabel)}'에 이 문장을 예문으로 넣을까요?</div><div class="muted note dg-ex">${esc(a.text)}</div>`;
+          h += `<div class="chips"><button class="chip" data-act="dg-apply-ex"${dis}>그래도 예문으로 넣기</button></div>`;
+        }
       } else if (a?.kind === 'example') {
+        h += warn(a.impact);
         h += `<div class="ask">내 태그 '${esc(a.tagLabel)}'에 이 문장을 예문으로 넣을까요?</div><div class="muted note dg-ex">${esc(a.text)}</div>`;
-        h += `<div class="chips"><button class="chip alt" data-act="dg-apply"${dg.applying ? ' disabled' : ''}>고정하고 예문으로 넣기</button></div>`;
+        h += `<div class="chips"><button class="chip alt" data-act="dg-apply"${dis}>고정하고 예문으로 넣기</button></div>`;
       } else if (a?.kind === 'pin') {
-        h += `<div class="chips"><button class="chip alt" data-act="dg-apply"${dg.applying ? ' disabled' : ''}>이 비유로 고정</button></div>`;
+        h += warn(a.impact);
+        h += `<div class="chips"><button class="chip alt" data-act="dg-apply"${dis}>이 비유로 고정</button></div>`;
       }
       if (dg.applyError) h += `<div class="muted note err">${esc(dg.applyError)}</div>`;
     } else {
@@ -788,7 +806,7 @@
       else if (act === 'fu-open') { render({ ...view, fu: { open: true, busy: false, items: [] } }); box.querySelector('.fu-in')?.focus(); }
       else if (act === 'fu-ask') onFollowup(b.dataset.kind);
       else if (act === 'dg-run') onDiagnose();
-      else if (act === 'dg-apply' || act === 'dg-undo') onDiagnoseApply(act);
+      else if (act === 'dg-apply' || act === 'dg-apply-pin' || act === 'dg-apply-ex' || act === 'dg-ex-ask' || act === 'dg-undo') onDiagnoseApply(act);
       else onFeedback(act, b.dataset);
     }));
     const fuForm = box.querySelector('.fu-form');

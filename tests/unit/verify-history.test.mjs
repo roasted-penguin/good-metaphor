@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  historyQueries, rankFor, tryFix, changedItems, patchVecs, verifyHistory, impactSummary, HISTORY_MAX
+  historyQueries, rankFor, tryFix, changedItems, patchVecs, verifyHistory, impactSummary, HISTORY_MAX, withExample, exampleImpact
 } from '../../extension/lib/verify-history.js';
 import { mergeGraphs } from '../../extension/lib/graph.js';
 
@@ -128,4 +128,38 @@ test('impactSummary: 바뀌는 문장이 없고 고른 개념이 후보 안이�
   assert.equal(s.samples[0].sentence, '메일 [메일] 으로 [숫자] 보냄', '예시 문장은 가린다');
   assert.equal(s.samples[0].to, '없음');
   assert.match(s.note, /요\.$/);
+});
+
+test('historyQueries·verifyHistory(T-234): 👍(벡터 있음)·고정 기록은 맞는 개념(expect)이 있고, 그 문장이 1위를 잃으면 lost', () => {
+  const up = rec('u', [0.6, 0, 0.5], { vote: 'up', nodeId: 'a' }); // 지금 a가 1위(👍한 개념)
+  const pk = rec('p', [0.6, 0, 0.5], { vote: 'pick', pickedNodeId: 'b' });
+  const dn = rec('d', [0, 1, 0], { vote: 'down', nodeId: 'b' });
+  const qs = historyQueries([up, pk, dn]);
+  assert.deepEqual(Object.fromEntries(qs.map(q => [q.sentenceHash, q.expect])), { u: 'a', p: 'b', d: null });
+  // 예문이 붙어 u:c가 그 문장 쪽으로 기운다 → 👍 문장이 a를 잃는다
+  const fix = tryFix({ records: [up], record: { id: 'x', ts: 999, sentenceHash: 'T', sentence: '내 루틴 문장이 충분히 길어요.', vote: 'pick', pickedNodeId: 'u:c', pickedTagId: 'u_t', vec: [0, 0, 1] }, common: COMMON, overlay: OVERLAY, commonTagIds: new Set(['t_a', 't_b']) });
+  const items = changedItems(G_IN, fix.graph, RET);
+  const r = verifyHistory({ before: { graph: G_IN, vecs: VECS, records: [up] }, after: { graph: fix.graph, vecs: patchVecs(VECS, items, items.map(() => [0.6, 0, 0.6])), records: fix.records }, retrieval: RET });
+  assert.deepEqual(r.changed.map(c => [c.from, c.to, c.lost]), [['a', 'u:c', true]]);
+  assert.equal(r.lost, 1);
+  assert.equal(impactSummary(r, { kind: 'example' }).note, '이 예문이 다른 문장 1개의 결과를 바꿔요. 그중 1개는 잘 맞던 문장이에요.');
+  assert.equal(impactSummary(r, { kind: 'example' }).lost, 1);
+});
+
+test('exampleImpact(T-234): 태그에 예문을 넣었다고 치고 문장들 1위 변화·정답 잃음/얻음, 바뀐 항목만 임베딩', async () => {
+  const g2 = withExample(G_OUT, 't_b', '새 예문');
+  assert.deepEqual(g2.tags.find(t => t.id === 't_b').examples, ['새 예문']);
+  assert.equal(G_OUT.tags.find(t => t.id === 't_b').examples, undefined, '원본은 그대로');
+  const queries = [
+    { sentence: '가', vec: [1, 0.4, 0], expect: ['a'] },   // a가 1위 → 예문 뒤 b로 → 잃음
+    { sentence: '나', vec: [0.9, 0.5, 0], expect: ['b'] }, // a 1위 → b로 → 얻음
+    { sentence: '다', vec: [0, 1, 0], expect: ['b'] }      // b 그대로
+  ];
+  let embedded = 0;
+  const r = await exampleImpact({ graph: G_OUT, vecs: VECS, tagId: 't_b', text: '새 예문', queries, retrieval: RET, embedPassages: async t => { embedded += t.length; return t.map(() => [0.8, 0.6, 0]); } });
+  assert.equal(r.items, embedded);
+  assert.equal(r.checked, 3);
+  assert.deepEqual(r.changed.map(c => [c.sentence, c.from, c.to, c.lost, c.gained]), [['가', 'a', 'b', true, false], ['나', 'a', 'b', false, true]]);
+  assert.equal(r.lost, 1);
+  assert.equal(r.gained, 1);
 });
