@@ -2,7 +2,7 @@
 // 실행은 tools/eval-diagnose.mjs. 에이전트는 확장과 같은 runDiagnose(agent-diagnose.js)를 그대로 돈다.
 import { parseJSONLoose } from '../extension/lib/providers.js';
 import { parseAction } from '../extension/lib/agent.js';
-import { runDiagnose, DIAGNOSE_CAUSES } from '../extension/lib/agent-diagnose.js';
+import { runDiagnose, DIAGNOSE_CAUSES, DIAGNOSE_PROMPT_VERSION } from '../extension/lib/agent-diagnose.js';
 import { retrieve, retrievalFor } from '../extension/lib/retrieval.js';
 import { checkGrounding } from '../extension/lib/grounding.js';
 import { impoliteEnding } from '../extension/lib/prompt.js';
@@ -89,6 +89,8 @@ export async function runDiagnoseCase({ item, graph, orig, ask, searchGraph, blo
       rawFinal: lastFinal?.final || null,
       foundIds: idsFromLabels(graph, r.found),
       hints: r.debug.hints,
+      chip: r.debug.chip || null, corrections: r.debug.corrections || 0,
+      ...(r.debug.keptBeforeCorrection ? { keptBeforeCorrection: true } : {}),
       responses: texts.map(t => withSample(checkResponse(t, graph), t)),
       calls: r.debug.calls, steps: r.debug.steps, stop: r.debug.stop, trace: r.debug.trace,
       ...(r.debug.grounding ? { grounding: r.debug.grounding } : {}),
@@ -181,9 +183,11 @@ export function parseDiagnoseJudge(text) {
 // ── 회귀 확인(verify_history) 측정 ──
 
 // 과거 피드백 기록 흉내: 문장마다 벡터를 가진 👎 기록(그래프에 없는 노드 id라 그 문장 후보는 그대로, 비슷한 문장 가감도 없다)
+// T-234: upNodeId가 있으면(그 문장 지금 1위가 평가셋 정답 = 잘 맞던 문장) 그 개념 👍 기록으로 둔다.
+// 👍는 검색에 쓰이지 않아 결과는 같고, verify_history가 "맞던 문장을 잃음(lost)"을 셀 수 있다(👍 벡터 저장 판정)
 export const HISTORY_NODE = '__history__';
 export function syntheticHistory(entries) {
-  return entries.map((e, i) => ({ id: `h${i}`, ts: i + 1, sentenceHash: `h:${e.sentence}`, sentence: e.sentence, vote: 'down', nodeId: HISTORY_NODE, vec: e.vec }));
+  return entries.map((e, i) => ({ id: `h${i}`, ts: i + 1, sentenceHash: `h:${e.sentence}`, sentence: e.sentence, vote: e.upNodeId ? 'up' : 'down', nodeId: e.upNodeId || HISTORY_NODE, vec: e.vec }));
 }
 
 /**
@@ -213,9 +217,9 @@ export async function measureImpact({ row, graph, vecs, history, q, retrieval, e
     const items = changedItems(graph, g2, retrieval);
     const vs = items.length ? await embedPassages(items.map(it => it.text)) : [];
     const ex = verifyHistory({ before, after: { graph: g2, vecs: patchVecs(vecs, items, vs), records: pinRecords }, target, retrieval });
-    example = { tagId, items: items.length, changed: ex.changed, targetRank: ex.targetRank, targetTop1: ex.targetTop1 };
+    example = { tagId, items: items.length, changed: ex.changed, lost: ex.lost, gained: ex.gained, targetRank: ex.targetRank, targetTop1: ex.targetTop1 };
   }
-  return { beforeRank, pin: { changed: pin.changed, targetRank: pin.targetRank, targetTop1: pin.targetTop1 }, example, checked: pin.checked };
+  return { beforeRank, pin: { changed: pin.changed, lost: pin.lost, targetRank: pin.targetRank, targetTop1: pin.targetTop1 }, example, checked: pin.checked };
 }
 
 const avg = xs => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
@@ -266,8 +270,19 @@ export function summarizeDiagnose(rows) {
       exN: impacts.filter(i => i.example).length,
       exTop1: impacts.filter(i => i.example?.targetTop1).length,
       exChanged: impacts.reduce((a, i) => a + (i.example?.changed.length || 0), 0),
-      exCasesChanged: impacts.filter(i => i.example?.changed.length).length
-    } : null
+      exCasesChanged: impacts.filter(i => i.example?.changed.length).length,
+      pinLost: impacts.reduce((a, i) => a + (i.pin.lost || 0), 0),
+      exLost: impacts.reduce((a, i) => a + (i.example?.lost || 0), 0),
+      exGained: impacts.reduce((a, i) => a + (i.example?.gained || 0), 0),
+      // 기본 버튼(T-234 actionDefaults): 예문이 다른 문장을 바꾸는 문항 = 예문 제안이었다면 기본이 "고정만"
+      exDefaultPin: impacts.filter(i => i.example && i.example.changed.length > 0).length
+    } : null,
+    chip: (() => {
+      const c = rows.map(r => r.chip).filter(x => x && x.agrees != null);
+      return { n: c.length, disagree: c.filter(x => !x.agrees).length, said: c.filter(x => x.said === 'disagree').length };
+    })(),
+    corrections: rows.reduce((a, r) => a + (r.corrections || 0), 0),
+    kept: rows.filter(r => r.keptBeforeCorrection).length
   };
 }
 
@@ -285,8 +300,9 @@ export function diagnoseSummaryLines(s) {
   ];
   if (s.impact) {
     const i = s.impact;
-    lines.push(`회귀 확인(과거 문장 ${i.checked}개, 보인 ${i.n}문항): 진단 전 그 개념 1위 ${i.beforeTop1}/${i.n}·3위 안 ${i.beforeTop3}/${i.n} · 고정 뒤 1위 ${i.pinTop1}/${i.n}(후보 8위 밖이라 고정 안 됨 ${i.pinNoop}), 다른 문장 1위 변화 ${i.pinChanged}(${i.pinCasesChanged}문항) · 예문 흉내 뒤 1위 ${i.exTop1}/${i.exN}, 변화 ${i.exChanged}(${i.exCasesChanged}문항)`);
+    lines.push(`회귀 확인(과거 문장 ${i.checked}개, 보인 ${i.n}문항): 진단 전 그 개념 1위 ${i.beforeTop1}/${i.n}·3위 안 ${i.beforeTop3}/${i.n} · 고정 뒤 1위 ${i.pinTop1}/${i.n}(후보 8위 밖이라 고정 안 됨 ${i.pinNoop}), 다른 문장 1위 변화 ${i.pinChanged}(${i.pinCasesChanged}문항, 맞던 문장 잃음 ${i.pinLost ?? 0}) · 예문 흉내 뒤 1위 ${i.exTop1}/${i.exN}, 변화 ${i.exChanged}(${i.exCasesChanged}문항, 맞던 문장 잃음 ${i.exLost ?? 0}·얻음 ${i.exGained ?? 0}) · 예문이면 기본 "고정만" ${i.exDefaultPin ?? 0}/${i.exN}`);
   }
+  if (s.chip) lines.push(`이유 칩: 칩과 다른 원인 ${s.chip.disagree}/${s.chip.n}(모델이 disagree라고 적음 ${s.chip.said}) · 고칠 기회 되묻기 ${s.corrections ?? 0}회 · 되묻기 전 답 유지 ${s.kept ?? 0}`);
   return lines;
 }
 
@@ -294,9 +310,9 @@ export function diagnoseLogRow(s, { date, gen = [], judge = '—', embedder = '�
   const i = s.impact;
   const metrics = `진단 원인 ${frac(s.cause)} · 새 비유 보임 ${s.shown}/${s.n} · 기대 개념 ${frac(s.hit)} · 없음 ${frac(s.expect.none)} · 받아들일 만함 ${s.acceptable}/${s.judged} · 나음 ${s.better}/${s.judged} · 규칙 1 위반 ${s.violations.length}`
     + (i ? ` · 고정 뒤 1위 ${i.pinTop1}/${i.n}·변화 ${i.pinChanged} · 예문 뒤 1위 ${i.exTop1}/${i.exN}·변화 ${i.exChanged}(과거 ${i.checked})` : '');
-  const memo = `T-221 교정 진단 평가. 생성 ${gen.join(', ') || '—'} → 채점 ${judge}. 호출 평균 ${f1(s.callsAvg)}·단계 ${f1(s.stepsAvg)}·지연 중앙 ${s.msMedian ?? '—'}ms`;
+  const memo = `교정 진단 평가(${DIAGNOSE_PROMPT_VERSION}). 생성 ${gen.join(', ') || '—'} → 채점 ${judge}. 호출 평균 ${f1(s.callsAvg)}·단계 ${f1(s.stepsAvg)}·지연 중앙 ${s.msMedian ?? '—'}ms`;
   return `| ${date} | ${embedder} | 교정 진단 ${s.n} | admin.retrieval | — | — | — | — | ${metrics}. ${memo} |`;
 }
 
-export const caseKey = (gen, embedder, item) => `diag|${gen}|${embedder}|${item.id}|${item.sentence}|${item.orig.nodeId}|${item.orig.analogy}`;
+export const caseKey = (gen, embedder, item) => `diag|${DIAGNOSE_PROMPT_VERSION}|${gen}|${embedder}|${item.id}|${item.sentence}|${item.orig.nodeId}|${item.orig.analogy}`;
 export const judgeKey = (judge, row) => `judge|${JUDGE_VERSION}|${judge}|${row.id}|${row.analogy}|${row.evidence?.nodeId}`;
