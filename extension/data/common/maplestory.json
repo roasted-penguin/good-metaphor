@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "maplestory",
-  "version": "2026.11.28-2",
+  "version": "2026.11.29-1",
   "domain": "메이플스토리",
   "analogyPrefix": "메이플로 치면",
   "theme": "maple",
@@ -1690,6 +1690,17 @@
       "sources": ["https://namu.wiki/w/HEXA%20%EB%A7%A4%ED%8A%B8%EB%A6%AD%EC%8A%A4", "https://www.inven.co.kr/board/maple/2304/44894", "https://maplestory.nexon.com/guide/n23gameinformation/articles/405"],
       "sourceKind": "community",
       "verifiedAt": "2026-11-28"
+    },
+    {
+      "id": "ghost_park_charm", "label": "고스트파크 부적 강도",
+      "facts": [
+        "고스트파크 일반모드는 들어가기 전에 부적 강도를 스스로 고르는데, 강도를 올릴수록 보너스 경험치가 커지는 대신 부적마다 정해진 방해 요소가 함께 켜진다.",
+        "던전 안에서는 물약과 회복·부활 스킬을 쓸 수 없고, 남은 체력이 적을수록 경험치를 더 받는다."
+      ],
+      "tags": ["risk_reward_tradeoff"],
+      "sources": ["https://maplestory.nexon.com/Guide/N23GameInformation/Articles/469", "https://namu.wiki/w/%EA%B3%A0%EC%8A%A4%ED%8A%B8%ED%8C%8C%ED%81%AC"],
+      "sourceKind": "community",
+      "verifiedAt": "2026-11-28"
     }
   ],
   "edges": [
@@ -1824,6 +1835,7 @@
     { "from": "daily_boss", "to": "weekly_boss", "rel": "주기만 다른 보스" },
     { "from": "will_boss_split", "to": "party", "rel": "파티원이 공간을 나눠 맡음" },
     { "from": "hexa_core_levelup", "to": "sixth_job", "rel": "6차 스킬을 키움" },
-    { "from": "hexa_core_levelup", "to": "sol_erda_fragment", "rel": "조각을 소모함" }
+    { "from": "hexa_core_levelup", "to": "sol_erda_fragment", "rel": "조각을 소모함" },
+    { "from": "ghost_park_charm", "to": "monster_park", "rel": "같은 테마파크 계열의 경험치 던전" }
   ]
 }
