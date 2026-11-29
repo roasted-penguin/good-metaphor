@@ -61,11 +61,12 @@ test('nodeText 스냅숏: 분리 전과 바이트 단위로 같다 (벡터 캐�
   // T-207: 파이프라인 묶음 2 노드 13개를 더해 전체 해시가 바뀐다(starforce·sol_erda는 그대로)
   // T-208: 파이프라인 묶음 3 노드 23개를 더해 전체 해시가 바뀐다(starforce·sol_erda는 그대로)
   // T-215: 커뮤니티 출처 묶음 노드 13개를 더해 전체 해시가 바뀐다(starforce·sol_erda는 그대로)
+  // T-227: ghost_park_charm(risk_reward_tradeoff)을 더해 전체 해시가 바뀐다(starforce·sol_erda는 그대로)
   assert.equal(sha1(text('starforce')), '5303d3c5de5c878933c1db407d87d32f8a07d9ba');
   assert.equal(sha1(text('sol_erda')), '7d32aa20155a45a6f7e367d6412601fdb8222384');
-  assert.equal(sha1(g.nodes.map(n => nodeText(n, tagMap)).join('\n')), 'ee38e1174498faf6170c8474da365d66876d0461');
-  // mergeGraphs는 노드가 쓰는 태그만 남긴다. 메이플 노드는 T-171 새 태그를 쓰지 않고 T-176 brokerage_fee(trade_fee)만 써서 19개(T-223 새 태그도 쓰는 노드 없음)
-  assert.equal(g.tags.length, 19);
+  assert.equal(sha1(g.nodes.map(n => nodeText(n, tagMap)).join('\n')), '6dfc0d342a5701285d5ae6ffc62cbb7b012b9529');
+  // mergeGraphs는 노드가 쓰는 태그만 남긴다. 메이플 노드는 T-171 새 태그를 쓰지 않고 T-176 brokerage_fee(trade_fee)만 써서 19개, T-227 ghost_park_charm이 risk_reward_tradeoff를 써서 20개(limited_attempts는 쓰는 노드 없음)
+  assert.equal(g.tags.length, 20);
 });
 
 test('resolveCommonGraph: 태그 파일을 합치고, 그래프에 tags가 이미 있으면 그대로 쓴다(하위 호환)', () => {
