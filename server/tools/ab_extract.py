@@ -766,7 +766,7 @@ def run_verify(verify_chat: Any, text: str, base: Mapping[str, Any], vocabulary:
             try:
                 data = asyncio.run(verify_chat(tag_verify_user(text, name, label, graph)))
                 call["content"] = (data.get("message") or {}).get("content") or ""
-            except Exception as e:  # noqa: BLE001 — 그 짝 실패로 남긴다
+            except Exception as e:  # noqa: BLE001  그 짝 실패로 남긴다
                 call["error"] = f"{type(e).__name__}: {e}"[:300]
                 if should_abort(e):
                     return {"seconds": time.monotonic() - t0, "error": call["error"], "abort": True}
