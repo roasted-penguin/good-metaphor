@@ -22,7 +22,7 @@ D-5(2026-10-11)는 "원문 인덱싱은 공식만, 나무위키·인벤은 참�
 
 | 사이트 | robots.txt(`User-agent: *`) | 약관·라이선스 | 판정 |
 | --- | --- | --- | --- |
-| 나무위키 `namu.wiki` | `Disallow: /` 위에 `Allow: /w/`, `/history/`, `/backlink/`, `/Search`, `/RecentChanges` 등. 문서 `/w/<제목>`은 허용, 그 밖은 금지 | 문서는 **CC BY-NC-SA 2.0 KR**(기본방침 2.3절), 기여자가 저작권 보유. 이용약관 페이지는 이번에 찾지 못해(404) 자동 수집 조항은 확인하지 못함 | 문서 한 쪽을 URL로 가져와 검사하는 것은 robots 허용. 원문 복제·재배포는 NC·SA 조건에 걸리므로 하지 않는다 |
+| 나무위키 `namu.wiki` | `Disallow: /` 위에 `Allow: /w/`, `/history/`, `/backlink/`, `/Search`, `/RecentChanges` 등. 문서 `/w/<제목>`은 허용, 그 밖은 금지 | 문서는 **CC BY-NC-SA 2.0 KR**(기본방침 2.3절), 기여자가 저작권 보유. 이용약관 페이지는 이번에 찾지 못해(404) 자동 수집 조항은 확인하지 못함. 2026-12-09 다시 시도했으나 Cloudflare 차단(403)으로 못 읽음(아래 재확인 절) | 문서 한 쪽을 URL로 가져와 검사하는 것은 robots 허용. 원문 복제·재배포는 NC·SA 조건에 걸리므로 하지 않는다 |
 | 인벤 `www.inven.co.kr` | `Wget`만 전체 금지. `*`는 `/search/`, `/board/prevnext.php`, 일부 다른 게임 게시판, `/staff/` 등만 금지. 메이플 게시판 `/board/maple/…`, `/maple/` 허용 | 이용약관(2024-03-11판) 제15조 ①: **게시물 저작권은 작성자**. 제10조 ②: 회사 저작 게시물 무단 복제·배포 금지. 꼬리말: 콘텐츠·기사 무단 전재·복사·배포 금지. 자동 수집을 직접 금지하는 조항은 찾지 못함 | 게시글 한 쪽 검사는 robots 허용. 표현 복제 금지(작성자 저작권), 사실만 |
 | `maplestory.inven.co.kr` | 도메인 없음(NXDOMAIN). 메이플 인벤은 `www.inven.co.kr/maple/`·`/board/maple/` | | 정책 호스트는 `www.inven.co.kr`만(모바일 `m.` 주소는 받지 않음, 데스크톱 주소로 남긴다) |
 | 티스토리 `*.tistory.com`(식당) | 블로그마다 따로. 예 `notice.tistory.com`: `*`는 `/guestbook`, `/manage`, `/owner`, `/admin`, `/search`만 금지, 글은 허용 | 글마다 작성자 저작권 | 글 한 쪽 검사 허용(블로그마다 robots를 다시 읽는다) |
@@ -33,6 +33,12 @@ D-5(2026-10-11)는 "원문 인덱싱은 공식만, 나무위키·인벤은 참�
 | **받지 않음:** 네이버 뉴스 `n.news.naver.com` | `User-agent: *` `Disallow: /` + 같은 RAG 금지 문구 | | 정책 밖 |
 | **받지 않음:** 네이버 카페 | 로그인 글이 많고 회원 공간 | | 정책 밖 |
 
+### 나무위키 약관 재확인 (2026-12-09, T-214)
+- 시도한 주소: `https://namu.wiki/w/나무위키:이용약관`, 같은 꼴의 `나무위키:기본방침`, `나무위키:라이선스`. 일반 브라우저 UA로 curl, 그리고 웹 가져오기 도구 모두 **HTTP 403**(Cloudflare "you have been blocked" 화면). 이용약관 문서뿐 아니라 일반 문서(`/w/메이플스토리`)도 같은 403이라, 문서가 없어진 것(404)이 아니라 이 환경에서의 접근 차단으로 본다.
+- 같은 날 `https://namu.wiki/robots.txt`는 200으로 읽혔고 내용은 2026-11-23과 같다(`User-agent: *`에 `Disallow: /`, 그 위에 `/w/`·`/history/`·`/backlink/`·`/Search` 등 `Allow`).
+- 라이선스 원문 요지(`https://creativecommons.org/licenses/by-nc-sa/2.0/kr/`, 200): 출처를 밝히고(저작자·라이선스 링크·변경 여부), 영리 목적으로 쓰지 않고, 고친 결과물을 퍼뜨리면 같은 라이선스로 내야 한다. 라이선스는 표현물에 붙는 조건이고, 저작권이 미치지 않는 부분(공유 영역·저작권 제한 사유)은 라이선스가 다루지 않는다고 밝힌다. 우리는 문서 표현을 옮기지 않고 사실만 우리 문장으로 쓰며 원문을 저장·재배포하지 않으므로, 출처 URL을 남기는 지금 방식이 이 조건과 부딪히지 않는다.
+- 결론: 이용약관의 자동 수집 조항은 **여전히 확인하지 못함**. 판정은 바뀌지 않는다(크롤링 안 함, 사람이 한 쪽씩 읽고 URL만). 파이프라인 check가 나무위키 출처를 가져오다 403이면 그 출처는 실패하므로, 이 차단이 계속되면 "사람 확인 기록" 방식(위 자동 가져오기 범위 마지막 항목)을 다시 정해야 한다. 다음 확인은 사람이 브라우저로 약관 문서를 열어 날짜와 함께 이 절에 적는다.
+
 그 밖의 법적 근거(D-5 그대로): 데이터베이스 제작자 권리(저작권법 제93조)는 상당 부분의 복제·대량 수집을 막는다 → **목록 순회·대량 수집을 하지 않는다**. 각 사이트 약관이 바뀌면 이 표를 다시 확인한다(약관 확인 날짜를 함께 고친다).
 
 ### 자동 가져오기 범위 (판정)
@@ -40,10 +46,11 @@ D-5(2026-10-11)는 "원문 인덱싱은 공식만, 나무위키·인벤은 참�
 - 파이프라인이 커뮤니티 페이지를 가져오는 것은 **후보 노드에 이미 적힌 URL 하나를 검사할 때만**(check의 출처 확인: 응답·베낌·겹침). `politeFetcher`가 robots를 지키고(가장 긴 규칙 우선) 호스트마다 1초에 1번 이하, UA에 도구 이름을 밝힌다. robots가 막으면 그 출처는 실패다.
 - 커뮤니티 페이지에서 **초안(LLM 추출)은 하지 않는다.** `index`의 목록·씨앗은 공식만이고(`sources.mjs` `allowHost` = 공식 호스트), 커뮤니티 페이지는 색인에 들어가지 않는다.
 - 그래서 커뮤니티 사실은 **사람·에이전트가 직접 읽고**(한 쪽씩, URL 기록) 우리 문장으로 후보를 쓴 경우에만 들어온다. 이 후보는 `/add-common-node` 절차나 파이프라인 check(수동 초안 파일)를 거친다.
+- 수동 초안 도우미 `npm run draft:community -- <주소> [<주소2>…] [--interest restaurant]`(T-214, `tools/draft-community.mjs`)는 주소를 정책으로 판정하고(정책의 `refused` 목록 = robots·약관으로 받지 않는 사이트, 받는 경로 밖, 정책 밖은 거절) 수동 초안 파일 꼴의 빈 틀(`facts: []`, `sources`, `draftNote`의 출처 종류·`retrievedAt`·두 번째 출처 필요 여부)을 낸다. 페이지는 가져오지 않는다.
 - robots·약관이 바뀌어 자동 가져오기가 금지되면 check의 출처 확인이 실패하므로 그 출처는 쓸 수 없다. 이때는 이 ADR을 고쳐 "사람 확인 기록"(확인 날짜·확인자) 방식으로 바꿀지 다시 정한다. 그 전까지 가져오지 못한 커뮤니티 출처는 받지 않는다.
 
 ## 품질 안전장치 (구현)
-- **출처 정책 원본 한 곳:** `tools/source-policy.json`(관심사별 공식·커뮤니티 호스트(`host` 또는 `suffix`)·경로, 커뮤니티는 사이트 id). 메이플 커뮤니티 = `namu.wiki` `/w/`, `www.inven.co.kr` `/board/maple/`·`/maple/`. 식당 커뮤니티 = `namu.wiki` `/w/`, `*.tistory.com`, `brunch.co.kr` `/@`(다음 뉴스 `v.daum.net`은 2026-11-28 robots 막힘으로 뺌, T-213). 사이트를 더하려면 위 robots·약관 표에 한 줄을 먼저 쓴다. 판정 함수는 `tools/source-policy.mjs`(`classifySource`·`corroboration`·`checkNodeSources`), 서버 테스트는 같은 JSON을 읽어 같은 판정을 한다.
+- **출처 정책 원본 한 곳:** `extension/data/common/source-policy.json`(관심사별 공식·커뮤니티 호스트(`host` 또는 `suffix`)·경로, 커뮤니티는 사이트 id). 메이플 커뮤니티 = `namu.wiki` `/w/`, `www.inven.co.kr` `/board/maple/`·`/maple/`. 식당 커뮤니티 = `namu.wiki` `/w/`, `*.tistory.com`, `brunch.co.kr` `/@`(다음 뉴스 `v.daum.net`은 2026-11-28 robots 막힘으로 뺌, T-213). 사이트를 더하려면 위 robots·약관 표에 한 줄을 먼저 쓴다. 판정 함수는 `tools/source-policy.mjs`(`classifySource`·`corroboration`·`checkNodeSources`), 서버 테스트는 같은 JSON을 읽어 같은 판정을 한다.
 - **그래프 테스트:** 예전 "메이플 출처는 maplestory.nexon.com만"·"식당은 공공만"은 "모든 노드가 `checkNodeSources` 통과"로 바뀌었다(확장 `tests/unit/graph.test.mjs`·`restaurant.test.mjs`, 서버 `server/tests/test_seed.py`). 허용 밖 주소, 교차 확인 없음(`communityUncorroborated`), 커뮤니티인데 `sourceKind` 없음(`sourceKindMissing`), 공식만인데 `community`(`sourceKindMismatch`)는 실패.
 - **`validateGraph`:** `sourceKind`는 없거나 `official`·`community`만. 호스트 판정은 하지 않는다(관심사별 정책은 tools 쪽, 확장 런타임은 출처를 쓰지 않는다).
 - **파이프라인 check(`tools/node-pipeline/check.mjs`):**
@@ -58,7 +65,7 @@ D-5(2026-10-11)는 "원문 인덱싱은 공식만, 나무위키·인벤은 참�
 - 서버(`server/app`)는 노드 `sources`·`sourceKind`·`verifiedAt`를 시드(KG)에 넣지 않고(테스트로 확인) 출처 정책을 따로 강제하지 않는다. 그래프 파일이 테스트를 통과한 것만 배포되므로 충분하다.
 
 ## 하지 않은 것 / 나중
-- 말풍선에 "커뮤니티 확인" 표시(근거 링크)는 이 작업 범위 밖. 필요하면 새 작업으로.
+- 말풍선 표시는 T-214에서 했다: 근거가 `sourceKind: community` 공통 노드면 근거 칩 아래 "커뮤니티에서 확인한 사실이에요 · 나무위키·인벤" 한 줄(공식 출처도 있으면 "공식 자료와 커뮤니티에서 확인한 사실이에요"). 사이트 이름은 정책 파일의 `label`에서 찾는다(`extension/lib/source-policy.js`). 이를 위해 정책 원본을 `extension/data/common/source-policy.json`으로 옮겼다. 출처 링크 자체는 말풍선에 넣지 않았다.
 - 공식·커뮤니티 사실 충돌의 자동 판정(LLM 판정)은 하지 않았다. 리뷰 시트의 `communityWeak`·출처별 겹침 숫자를 보고 사람이(메인이) 판정한다.
 - 정책 파일에 없는 사이트(네이버 블로그·뉴스·카페, 유튜브, 개별 언론사 누리집 등)는 받지 않는다(실패). 더하려면 이 ADR과 정책 파일을 함께 고친다(robots·약관 확인 표에 한 줄).
 
