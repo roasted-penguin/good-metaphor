@@ -29,6 +29,12 @@ Ollama 설정·launchd는 건드리지 않는다. 모델을 바꿀 때만 keep_a
 계산한다. 그래서 `--report-only --tag-threshold 0.8`처럼 모델 없이 문턱만 바꿔 다시 볼 수 있다.
 조합 키에 " steps=two"가 붙는다. 2단계 응답이 JSON이 아니면 그 개념만 연결 없음(청크 파싱 실패로 세지 않음).
     .venv/bin/python -m tools.ab_extract --models gemma4:12b --think off --prompt v1 --steps two --until 06:40
+
+2단계 프롬프트 판본(T-236): `--tag-prompt v2`면 답마다 subject(근거 구절이 말하는 대상)를 받아 물은 개념과 맞을 때만
+쓴다(app.extract.select_tag_links subject_names). 조합 키에 " tag=v2"가 붙는다. `--reuse-step1`이면 같은 조합의 v1
+2단계 줄에서 1단계 원본을 다시 써 2단계만 부른다(같은 개념으로 비교, 청크당 약 40초). 2단계 표의 "손 판정"은
+tests/fixtures/ab_extract_tag_labels.json(T-233 연결 56개 판정)과 대조한 맞음 비율이고, 판정 없는 연결은 미판정으로 센다.
+    .venv/bin/python -m tools.ab_extract --models gemma4:12b --think off --steps two --tag-prompt v2 --reuse-step1 --until 06:40
 """
 from __future__ import annotations
 
@@ -49,13 +55,17 @@ if str(SERVER_DIR) not in sys.path:
     sys.path.insert(0, str(SERVER_DIR))
 
 from app.extract import (  # noqa: E402
-    DEFAULT_PROMPT, ENTITY_TYPES, PROMPT_VARIANTS, TAG_LINK_THRESHOLD, _examples, _norm_name, _norm_type,
-    build_extraction_config, filter_example_copies, filter_extraction, parse_tag_links, select_tag_links,
+    DEFAULT_PROMPT, DEFAULT_TAG_PROMPT, ENTITY_TYPES, PROMPT_VARIANTS, TAG_LINK_THRESHOLD, TAG_PROMPT_VARIANTS,
+    _examples, _norm_name, _norm_type, build_extraction_config, concept_names, filter_example_copies,
+    filter_extraction, parse_tag_links, select_tag_links,
     tag_link_additions, tag_link_system_prompt, tag_link_targets, tag_link_user,
 )
 from app.seed import TAG_ENTITY_TYPE  # noqa: E402
 
 FIXTURE = SERVER_DIR / "tests" / "fixtures" / "ab_extract_chunks.json"
+# 2단계 연결 손 판정(T-236): (청크, 개념, 태그) → 입력 글이 그 연결을 뒷받침하는지. 그래프 일치(노드당 태그 1~2개라
+# 글이 맞게 말한 다른 구조도 "불일치"로 센다)보다 정밀도를 바로 보려고 둔다. 판정이 없는 연결은 "미판정"으로 따로 센다.
+TAG_LABELS = SERVER_DIR / "tests" / "fixtures" / "ab_extract_tag_labels.json"
 OUT_DIR = SERVER_DIR.parent / ".tmp" / "ab-extract"
 OLLAMA = "http://127.0.0.1:11434"
 MODELS = ("gemma4:12b", "qwen3.5:9b")
@@ -396,12 +406,17 @@ def should_abort(err: BaseException) -> bool:
     return isinstance(cause, (httpx.ConnectError, httpx.RemoteProtocolError, ConnectionError))
 
 
-def combo_key(model: str, think: bool, prompt: str = DEFAULT_PROMPT, steps: str = "one") -> str:
-    """조합 키. v1(기본) 프롬프트·한 단계는 T-413·T-185 결과 줄과 같은 키를 쓰려고 접미사를 붙이지 않는다."""
+def combo_key(model: str, think: bool, prompt: str = DEFAULT_PROMPT, steps: str = "one",
+              tag_prompt: str = DEFAULT_TAG_PROMPT) -> str:
+    """조합 키. v1(기본) 프롬프트·한 단계는 T-413·T-185 결과 줄과 같은 키를 쓰려고 접미사를 붙이지 않는다.
+    2단계 프롬프트가 v1이 아니면(T-236) " tag=v2"가 붙는다(한 단계에는 2단계 프롬프트가 없어 붙이지 않음)."""
     key = f"{model} think={'on' if think else 'off'}"
     if prompt != DEFAULT_PROMPT:
         key += f" prompt={prompt}"
-    return key if steps == "one" else f"{key} steps={steps}"
+    if steps == "one":
+        return key
+    key += f" steps={steps}"
+    return key if tag_prompt == DEFAULT_TAG_PROMPT else f"{key} tag={tag_prompt}"
 
 
 def apply_steps(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], graph: Mapping[str, Any],
@@ -409,14 +424,15 @@ def apply_steps(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], gr
     """결과 줄 → 지표에 넘길 (엔티티, 관계)와 2단계 정보. 한 단계 줄은 원본 그대로(정보는 빈 dict).
 
     2단계 줄: 1단계 원본에서 예시 베낌을 거르고(filter_example_copies), 2단계 응답마다 parse_tag_links →
-    select_tag_links(threshold, 근거 구절 확인) → tag_link_additions를 더한다. 응답이 JSON이 아니거나 호출이
-    실패한 개념은 연결 없이 넘어간다."""
+    select_tag_links(threshold, 근거 구절 확인, 줄의 tagPrompt가 v2면 subject 확인) → tag_link_additions를 더한다.
+    응답이 JSON이 아니거나 호출이 실패한 개념은 연결 없이 넘어간다. info["links"]는 더한 (개념, 태그) 목록(손 판정 대조)."""
     ents, rels = list(row["entitiesRaw"]), list(row["relationshipsRaw"])
     if row.get("steps") != "two":
         return ents, rels, {}
     ents, rels, dropped = filter_example_copies(text, ents, rels, row.get("prompt") or DEFAULT_PROMPT)
-    info = {"exampleDropped": dropped, "calls": 0, "callFails": 0, "linkedByStep2": 0, "added": 0,
-            "why": {"outside": 0, "low": 0, "evidence": 0, "dup": 0, "over": 0}}
+    v2 = (row.get("tagPrompt") or DEFAULT_TAG_PROMPT) == "v2"
+    info = {"exampleDropped": dropped, "calls": 0, "callFails": 0, "linkedByStep2": 0, "added": 0, "links": [],
+            "why": {"outside": 0, "low": 0, "evidence": 0, "subject": 0, "dup": 0, "over": 0}}
     for call in row.get("step2") or []:
         info["calls"] += 1
         if call.get("error"):
@@ -427,7 +443,8 @@ def apply_steps(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], gr
         except ValueError:
             info["callFails"] += 1
             continue
-        picked, why = select_tag_links(items, text, vocabulary, threshold)
+        names = concept_names(call["entity"], graph) if v2 else None
+        picked, why = select_tag_links(items, text, vocabulary, threshold, subject_names=names)
         for k, v in why.items():
             info["why"][k] += v
         e2, r2 = tag_link_additions(call["entity"], picked, graph)
@@ -435,6 +452,7 @@ def apply_steps(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], gr
         rels += r2
         info["added"] += len(r2)
         info["linkedByStep2"] += bool(r2)
+        info["links"] += [[call["entity"], p["label"]] for p in picked]
     return ents, rels, info
 
 
@@ -459,8 +477,19 @@ def format_table(summaries: Mapping[str, Mapping[str, Any]], memory: Mapping[str
     return "\n".join(lines)
 
 
-def summarize_steps(rows: list[Mapping[str, Any]]) -> dict[str, Any]:
-    """2단계 조합의 단계별 요약(report가 apply_steps로 채운 step2Info와 줄의 단계별 시간). 1단계 실패 청크는 뺀다."""
+def load_tag_labels(path: Path = TAG_LABELS) -> dict[tuple[str, str, str], bool]:
+    """손 판정 파일 → {(청크, 개념(공백 뺀 정규화), 태그 라벨): 맞음}. 파일이 없으면 빈 dict."""
+    if not path.exists():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    return {(x["chunk"], _flat(_norm_name(x["entity"])), x["label"]): bool(x["ok"]) for x in data["labels"]}
+
+
+def summarize_steps(rows: list[Mapping[str, Any]],
+                    labels: Mapping[tuple[str, str, str], bool] | None = None) -> dict[str, Any]:
+    """2단계 조합의 단계별 요약(report가 apply_steps로 채운 step2Info와 줄의 단계별 시간). 1단계 실패 청크는 뺀다.
+
+    labels(load_tag_labels)를 주면 2단계로 더한 연결을 손 판정과 대조해 맞음·틀림·미판정 수를 센다(T-236)."""
     ok = [r for r in rows if r.get("metrics") and r.get("step2Info") is not None]
     infos = [r["step2Info"] for r in ok]
     calls = sum(i["calls"] for i in infos)
@@ -469,6 +498,8 @@ def summarize_steps(rows: list[Mapping[str, Any]]) -> dict[str, Any]:
     for i in infos:
         for k, v in i["why"].items():
             why[k] = why.get(k, 0) + v
+    judged = [(labels or {}).get((r["chunk"], _flat(_norm_name(e)), t)) for r in ok
+              for e, t in r["step2Info"].get("links") or []]
     return {
         "chunks": len(ok),
         "step1SecondsPerChunk": sum(r.get("step1Seconds") or 0 for r in ok) / len(ok) if ok else 0.0,
@@ -480,20 +511,28 @@ def summarize_steps(rows: list[Mapping[str, Any]]) -> dict[str, Any]:
         "added": sum(i["added"] for i in infos),
         "why": why,
         "exampleDropped": sum(len(i["exampleDropped"]) for i in infos),
+        "judgedOk": sum(j is True for j in judged),
+        "judgedBad": sum(j is False for j in judged),
+        "unjudged": sum(j is None for j in judged),
     }
 
 
 def format_step_table(steps: Mapping[str, Mapping[str, Any]], threshold: float = TAG_LINK_THRESHOLD) -> str:
     """2단계 조합만: 단계별 시간, 2단계 호출·실패, 연결이 생긴 개념 수, 버린 답 이유, 걸러낸 예시 베낌."""
     head = (f"| 조합(2단계, 문턱 {threshold:g}) | 1단계 초/청크 | 2단계 초/청크 | 2단계 호출(실패) | 초/호출 | "
-            "2단계로 연결된 개념 | 더한 관계 | 버린 답(목록 밖·낮은 확신·근거 없음·중복·초과) | 걸러낸 예시 베낌 |")
-    lines = [head, "| " + " | ".join(["---"] * 9) + " |"]
+            "2단계로 연결된 개념 | 더한 관계 | 손 판정 맞음/판정(미판정) | "
+            "버린 답(목록 밖·낮은 확신·근거 없음·대상 다름·중복·초과) | 걸러낸 예시 베낌 |")
+    lines = [head, "| " + " | ".join(["---"] * 10) + " |"]
     for k, s in steps.items():
         w = s["why"]
+        n = s.get("judgedOk", 0) + s.get("judgedBad", 0)
+        judged = (f"{s['judgedOk']}/{n} ({s['judgedOk'] / n:.0%})" if n else "—") + (
+            f" (미판정 {s['unjudged']})" if s.get("unjudged") else "")
         lines.append(
             f"| {k} | {s['step1SecondsPerChunk']:.1f} | {s['step2SecondsPerChunk']:.1f} | {s['calls']} ({s['callFails']}) | "
-            f"{s['secondsPerCall']:.1f} | {s['linkedByStep2']} | {s['added']} | "
-            f"{w.get('outside', 0)}·{w.get('low', 0)}·{w.get('evidence', 0)}·{w.get('dup', 0)}·{w.get('over', 0)} | "
+            f"{s['secondsPerCall']:.1f} | {s['linkedByStep2']} | {s['added']} | {judged} | "
+            f"{w.get('outside', 0)}·{w.get('low', 0)}·{w.get('evidence', 0)}·{w.get('subject', 0)}·"
+            f"{w.get('dup', 0)}·{w.get('over', 0)} | "
             f"{s['exampleDropped']} |")
     return "\n".join(lines)
 
@@ -576,15 +615,23 @@ def run_one(chat: Any, text: str) -> dict[str, Any]:
 
 
 def run_two(chat: Any, tag_chat: Any, text: str, vocabulary: Iterable[str],
-            prompt: str = DEFAULT_PROMPT) -> dict[str, Any]:
+            prompt: str = DEFAULT_PROMPT, step1: Mapping[str, Any] | None = None) -> dict[str, Any]:
     """청크 하나를 두 단계로: run_one(1단계) → 예시 베낌을 거른 뒤 tag_link_targets의 개념마다 tag_chat(2단계).
     시간은 단계별로 남긴다. 베낀 개념은 어차피 버리므로 2단계로 묻지 않는다.
 
     1단계가 실패하면 2단계 없이 그 줄(청크 파싱 실패). 2단계 호출이 연결·설정 오류면 abort(줄을 남기지 않음),
-    그 밖의 오류(시간 초과 등)는 그 개념의 error로만 남긴다."""
+    그 밖의 오류(시간 초과 등)는 그 개념의 error로만 남긴다.
+
+    step1(같은 청크의 이전 2단계 줄)을 주면 1단계를 다시 부르지 않고 그 원본을 쓴다(--reuse-step1, T-236: 2단계
+    프롬프트만 바꿔 같은 개념으로 비교하고, 밤 시간창을 아낀다). 줄에 step1Reused가 남는다."""
     import asyncio
 
-    r = run_one(chat, text)
+    if step1 is not None:
+        r = {k: step1[k] for k in ("entitiesRaw", "relationshipsRaw", "content", "jsonMode", "promptTokens", "outputTokens")
+             if k in step1}
+        r.update(seconds=float(step1.get("step1Seconds") or 0.0), step1Reused=True)
+    else:
+        r = run_one(chat, text)
     r["step1Seconds"] = r["seconds"]
     r["step2Seconds"] = 0.0
     r["step2"] = []
@@ -619,12 +666,16 @@ def _load_rows(path: Path) -> list[dict]:
 
 def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: Path, base: str = OLLAMA,
            early_stop: bool = True, prompts: Iterable[str] = (DEFAULT_PROMPT,),
-           deadline: datetime | None = None, steps: Iterable[str] = ("one",)) -> None:
+           deadline: datetime | None = None, steps: Iterable[str] = ("one",),
+           tag_prompt: str = DEFAULT_TAG_PROMPT, reuse_step1: bool = False) -> None:
     """조합마다 청크를 차례로. early_stop이면 파싱 실패가 허용 수를 넘는 순간 그 조합을 멈춘다(관문 탈락 확정).
     느린 맥에서 청크마다 600초 타임아웃을 다 기다리지 않으려고 둔다(T-413).
 
     deadline이 지나면 새 청크를 시작하지 않고, 맥 연결이 끊기면 그 청크 줄을 남기지 않고 멈춘다. 둘 다 다음에
-    같은 명령으로 이어 돌린다(T-209: 시간창 끝 07:00에 Ollama가 꺼져 실패 줄이 쌓이지 않게)."""
+    같은 명령으로 이어 돌린다(T-209: 시간창 끝 07:00에 Ollama가 꺼져 실패 줄이 쌓이지 않게).
+
+    tag_prompt는 2단계 프롬프트 판본(T-236). reuse_step1이면 2단계 조합에서 같은 모델·thinking·1단계 프롬프트의
+    v1 2단계 줄(1단계 성공)이 있는 청크는 그 1단계 원본을 다시 쓴다(없으면 1단계부터)."""
     from app.config import Settings
 
     graph = Settings.from_env().common_graph()
@@ -634,7 +685,7 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
     systems = {p: extraction_system_prompt(graph, p) for p in prompts}
     steps = list(steps)
     vocab = build_extraction_config(graph)["vocabulary"]
-    tag_system = tag_link_system_prompt(graph) if "two" in steps else ""
+    tag_system = tag_link_system_prompt(graph, tag_prompt) if "two" in steps else ""
     chunks = json.loads(FIXTURE.read_text(encoding="utf-8"))["chunks"][:limit]
     out_dir.mkdir(parents=True, exist_ok=True)
     rows_path, mem_path = out_dir / "rows.jsonl", out_dir / "memory.json"
@@ -646,7 +697,12 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
             if other != model:
                 unload(other, base)
         for think, prompt, step in [(t, p, st) for t in thinks for p in prompts for st in steps]:
-            key = combo_key(model, think, prompt, step)
+            key = combo_key(model, think, prompt, step, tag_prompt)
+            reuse: dict[str, Mapping[str, Any]] = {}
+            src = combo_key(model, think, prompt, "two")
+            if reuse_step1 and step == "two" and src != key:
+                reuse = {r["chunk"]: r for r in _load_rows(rows_path)
+                         if r["combo"] == src and not r.get("error") and "entitiesRaw" in r}
             todo = pending_chunks(chunks, _load_rows(rows_path), key)
             fails = sum(1 for r in _load_rows(rows_path) if r["combo"] == key and r.get("error"))
             if not todo or (early_stop and hopeless(fails, limit)):
@@ -671,14 +727,15 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
                         print(f"[{key}] 마감 {deadline:%H:%M}이 지나 멈춰요. 같은 명령으로 이어 돌려요.", flush=True)
                         stop = True
                         break
-                    r = run_two(chat, tag_chat, c["text"], vocab, prompt) if tag_chat else run_one(chat, c["text"])
+                    r = (run_two(chat, tag_chat, c["text"], vocab, prompt, reuse.get(c["id"])) if tag_chat
+                         else run_one(chat, c["text"]))
                     if r.get("abort"):
                         print(f"[{key}] {c['id']}: 맥 Ollama 연결·설정 오류라 멈춰요({r['error']}). 줄은 남기지 않았어요.",
                               flush=True)
                         stop = True
                         break
                     row = {"combo": key, "model": model, "think": think, "prompt": prompt, "steps": step,
-                           "chunk": c["id"], **r}
+                           "chunk": c["id"], **({"tagPrompt": tag_prompt} if step == "two" else {}), **r}
                     with rows_path.open("a", encoding="utf-8") as f:
                         f.write(json.dumps(row, ensure_ascii=False) + "\n")
                     two = (f" (1단계 {r['step1Seconds']:.1f}초 + 2단계 {len(r['step2'])}회 {r['step2Seconds']:.1f}초)"
@@ -724,13 +781,16 @@ def report(out_dir: Path, limit: int | None = None,
             if info:
                 r["step2Info"] = info
         by_combo.setdefault(r["combo"], []).append(r)
-    order = [combo_key(m, t, p, st) for m in MODELS for t in THINKS for p in PROMPT_VARIANTS for st in STEPS]
+    order = [combo_key(m, t, p, st, tp) for m in MODELS for t in THINKS for p in PROMPT_VARIANTS for st in STEPS
+             for tp in TAG_PROMPT_VARIANTS]
+    order = list(dict.fromkeys(order))  # 한 단계는 2단계 판본과 상관없이 같은 키
     summaries = {k: summarize(by_combo[k]) for k in order + sorted(set(by_combo) - set(order)) if k in by_combo}
     mem_path = out_dir / "memory.json"
     memory = json.loads(mem_path.read_text()) if mem_path.exists() else {}
     (out_dir / "summary.json").write_text(json.dumps(summaries, ensure_ascii=False, indent=2))
     table = format_table(summaries, memory)
-    two = {k: summarize_steps(by_combo[k]) for k in summaries if any(r.get("steps") == "two" for r in by_combo[k])}
+    labels = load_tag_labels()
+    two = {k: summarize_steps(by_combo[k], labels) for k in summaries if any(r.get("steps") == "two" for r in by_combo[k])}
     if two:
         table += "\n\n" + format_step_table(two, threshold)
         for k, v in two.items():
@@ -751,6 +811,10 @@ def main(argv: list[str] | None = None) -> int:
                     help="추출 단계, 쉼표로 여러 개(one = 추출 한 번, two = 추출 + 게임시스템마다 태그 연결, T-233)")
     ap.add_argument("--tag-threshold", type=float, default=TAG_LINK_THRESHOLD,
                     help="2단계 태그를 쓰는 confidence 문턱(표 계산에만 쓴다, --report-only로 바꿔 볼 수 있음)")
+    ap.add_argument("--tag-prompt", default=DEFAULT_TAG_PROMPT,
+                    help=f"2단계 태그 연결 프롬프트 판본({','.join(TAG_PROMPT_VARIANTS)}, T-236). v2 = 근거 대상(subject) 확인")
+    ap.add_argument("--reuse-step1", action="store_true",
+                    help="2단계 조합에서 같은 조합의 v1 2단계 줄이 있으면 1단계 원본을 다시 쓴다(2단계만 새로 부름, T-236)")
     ap.add_argument("--limit", type=int, default=20)
     ap.add_argument("--full", action="store_true", help="관문 탈락이 확정돼도 끝까지 돌린다(조기 중단 끔)")
     ap.add_argument("--until", default="", help="이 시각(HH:MM, 다음에 오는 것)부터 새 청크를 시작하지 않는다(T-209)")
@@ -772,12 +836,15 @@ def main(argv: list[str] | None = None) -> int:
         bad = [x for x in steps if x not in STEPS]
         if bad:
             ap.error(f"--steps는 {','.join(STEPS)} 중에서 골라 주세요: {','.join(bad)}")
+        if args.tag_prompt not in TAG_PROMPT_VARIANTS:
+            ap.error(f"--tag-prompt는 {','.join(TAG_PROMPT_VARIANTS)} 중에서 골라 주세요: {args.tag_prompt}")
         try:
             deadline = deadline_from(datetime.now(), args.until) if args.until else None
         except ValueError as e:
             ap.error(str(e))
         run_ab([m.strip() for m in args.models.split(",") if m.strip()], thinks, args.limit, out_dir, args.ollama,
-               early_stop=not args.full, prompts=prompts, deadline=deadline, steps=steps)
+               early_stop=not args.full, prompts=prompts, deadline=deadline, steps=steps,
+               tag_prompt=args.tag_prompt, reuse_step1=args.reuse_step1)
     table, _, best = report(out_dir, args.limit, args.tag_threshold)
     print(table)
     print(f"기본값 후보: {best or '없음(관문을 넘은 조합 없음, 지금 기본값 유지)'}")
