@@ -502,9 +502,9 @@
         <polygon points="372,140 430,104 488,140 430,176" class="i-box"/>
         <text x="430" y="144" text-anchor="middle" class="i-sub" style="fill:var(--ink);font-size:12.5px">맥 켜짐?</text>
         <rect x="528" y="110" width="208" height="60" rx="8" class="i-core"/>
-        <text x="544" y="132" class="i-name" style="font-size:13px">맥: 엔티티·관계 추출</text>
-        <text x="544" y="150" class="i-sub" style="fill:var(--ink)">gemma4:12b · JSON 모드</text>
-        <text x="544" y="165" class="i-sub">통제 어휘 21개 포함</text>
+        <text x="544" y="132" class="i-name" style="font-size:13px">맥: ① 추출 ② 태그 연결</text>
+        <text x="544" y="150" class="i-sub" style="fill:var(--ink)">게임시스템마다 태그 따로 물음</text>
+        <text x="544" y="165" class="i-sub">gemma4:12b · 통제 어휘 21개</text>
         <rect x="356" y="200" width="150" height="44" rx="8" class="i-box"/>
         <text x="431" y="226" text-anchor="middle" class="i-sub" style="fill:var(--ink)">다음 시간창까지 대기</text>
         <rect x="560" y="280" width="176" height="72" rx="8" class="i-core"/>
@@ -533,6 +533,7 @@
     <ul class="rules">
       <li><b>시드 먼저</b><span><code>maplestory.json</code>의 노드 18·연결 12와 <code>tags.json</code>의 태그 18을 <code>insert_custom_kg</code>로 넣어요. 태그는 "추상구조" 엔티티, 노드–태그 연결은 관계 키워드에 태그 이름이 들어간 관계가 돼요.</span></li>
       <li><b>추출 프롬프트</b><span>엔티티 유형은 게임시스템·재화·아이템·보스·지역·추상구조. "목록에 있는 추상구조만 연결하라"고 지시하고 통제 어휘와 메이플 용어 사전을 붙여요.</span></li>
+      <li><b>2단계 태그 연결</b><span>한 번의 추출로는 게임시스템 연결률이 45%가 한계라, 추출 뒤 예시 베낌을 거르고 게임시스템마다 짧은 프롬프트로 맞는 태그만 따로 물어요. 확신 0.7 이상이고 근거 구절이 원문에 그대로 있는 답만 개념당 2개까지 이어요(T-233, 워커 기본 <code>EXTRACT_STEPS=two</code>).</span></li>
       <li><b>청크 800토큰</b><span>소형 모델이라 기본 1,200 대신 줄여서, 한 번에 뽑을 개체 수와 누락을 줄여요.</span></li>
       <li><b>검수 루프</b><span>문서를 넣을 때마다 "추상구조 연결이 없는 게임 개념" 목록을 만들고, 사람이 확인해 연결을 보강해요.</span></li>
     </ul>
@@ -597,6 +598,7 @@
     <p class="note">IFBench는 Artificial Analysis 값(API, 풀 정밀도)이라 로컬 Q4는 이보다 낮아요. thinking은 청크 20개로 네 조합(모델 2 × 켬/끔)을 돌려 파싱 실패율, 트리플 수, 추상구조 연결 수, 청크당 시간을 비교해 정해요. LightRAG의 JSON 출력 모드를 켜면 형식 위반이 줄어 thinking을 꺼도 될 수 있어요.</p>
     <p class="note"><strong>T-413 중간 결과(2026-11-22).</strong> thinking 끔 두 조합 모두 관문 미달(연결률 gemma 19%, qwen 6%, 파싱 실패 5%·0%)이라 기본값은 그대로 <code>gemma4:12b</code>, thinking 끔이에요. thinking 켬은 2/20청크만 쟀고(청크당 약 523초) 나머지는 밤 시간창에 돌려 다시 봐요. 맥에 받은 두 모델은 Ollama MLX 러너(nvfp4)라 JSON 모드를 못 해 501로 답해요. 워커는 그때 format 없이 다시 보내고 파서가 코드 펜스를 견뎌요. GGUF 태그(JSON 모드 가능)도 다음 비교 후보예요.</p>
     <p class="note"><strong>관문 지표 다시 정함(2026-11-23, T-209).</strong> 연결률 분모를 게임 개념 전체에서 <em>게임시스템</em>으로 바꾸고(보상표·지역 나열이 분모를 채워서), 태그 연결이 있는 청크 80% 이상을 더했어요. 70%는 그대로예요. 저장된 결과로 다시 재면 gemma4:12b thinking 끔이 45%·95%로 여전히 미달이라 기본값은 그대로예요. 다음은 프롬프트 v2와 JSON 모드 GGUF 태그를 밤 시간창에 재는 거예요.</p>
+    <p class="note"><strong>L1 추출 관문 통과(2026-12-08, T-233).</strong> thinking 켬·프롬프트 v2·JSON 모드 GGUF는 모두 게임시스템 연결률 45%를 못 넘었어요. 추출 뒤 게임시스템마다 태그를 따로 묻는 2단계로 <code>gemma4:12b</code> 파싱 실패 0%, 게임시스템 연결률 79%, 연결 청크 95%가 나와 관문을 넘었고, 워커 기본을 2단계로 바꿨어요. 청크당 164초(1단계 121 + 2단계 43초), 메모리 10.5GB. 그래프 일치(참고)는 맞은 짝 8 → 12, 비율 42% → 32%라 정밀도는 후속으로 봐요.</p>
     <pre class="code"><code># Ollama는 로컬에만 열고, Tailscale이 테일넷에만 노출한다(T-411, infra/mac/)
 # 환경 변수는 launchd 에이전트 plist의 EnvironmentVariables에만 둔다(전역 launchctl setenv 안 씀)
 #   OLLAMA_HOST=127.0.0.1:11434  OLLAMA_NUM_PARALLEL=1(동시 요청 1개)
@@ -606,7 +608,7 @@ infra/mac/install.sh            # 시간창 시작·끝 LaunchAgent 둘(window.c
 infra/mac/tailscale-serve.sh    # tailscale serve --bg --tcp 11434 tcp://127.0.0.1:11434</code></pre>
     <div class="facts3">
       <div><b>시간창</b><span>launchd가 점심(12:10~13:00)과 밤(23:00~07:00)에만 Ollama를 켜고 <code>caffeinate -i</code>. 바로 노트북을 써야 하면 Ollama만 끄면 돼요. 파일은 <code>infra/mac/</code>(시간창은 <code>window.conf</code> 한 곳), 절차는 <code>infra/README.md</code>예요.</span></div>
-      <div><b>처리량 (예상)</b><span>청크당 1~2분, 청크 100개에 2~3시간. M2 Pro 칩(메모리 16GB)으로 확인돼서 M2보다 메모리 대역폭이 두 배예요. 첫 실험에서 실측해요.</span></div>
+      <div><b>처리량 (실측)</b><span>2단계 추출로 청크당 약 164초(최대 237초, T-233). 밤 시간창(8시간)에 청크 약 175개예요. M2 Pro 칩(메모리 16GB)에서 잰 값이에요.</span></div>
       <div><b>맥이 오래 꺼져 있으면</b><span>관리자 플래그로 추출만 Gemini Flash-Lite로. 하루 청크 상한을 두고 사용자 워크스페이스에만 써요.</span></div>
     </div>
     <p class="note">구현(T-414·T-161·T-162): 워커는 <code>server/app/extract_worker.py</code>이고, <code>EXTRACT_OLLAMA_URL</code>이 있을 때만 <code class="mono">analogy-api</code>가 뜰 때 백그라운드 태스크로 돌아요. 작업 디렉터리의 <code>worker.lock</code>으로 워커는 하나만 돌고, 이미 잡혀 있으면 경고만 남기고 워커 없이 떠요. 큐는 워크스페이스 폴더의 <code>extract-queue.json</code>(청크 상태 pending·running·done·failed, 원자적 쓰기, <code>extract-queue.lock</code> flock)이고, 삽입이 끝나야 done이라 맥이 꺼져도 청크를 잃지 않아요. 청크 id는 내용 기준이라 문서 앞을 고쳐도 바뀌지 않은 청크는 다시 넣지 않고, 같은 문서를 다시 넣으면 새 판본에 없는 done·running 청크는 <code>stale</code>로 표시해요. 빈 문서는 거절하고 기본 docId는 <code>file:&lt;절대 경로&gt;</code>예요. <code>seed --reset</code>은 큐를 보존해 done을 pending으로 되돌리고, 워커가 돌고 있으면 거절해요. 클라우드 대체(<code>EXTRACT_FALLBACK=cloud</code>)는 사용자 워크스페이스만, 하루 <code>EXTRACT_CLOUD_DAILY_CAP</code>(기본 50)까지, 타임아웃 <code>EXTRACT_CLOUD_TIMEOUT_S</code>(기본 120초)예요. 사용량 파일이 깨지면 그날은 클라우드를 쓰지 않아요. 공통 판정은 대소문자 무시로 <code>common_</code>·<code>common-</code> 접두어 또는 이름 <code>common</code>이에요. <code>/health</code>에는 <code>extract.enabled·running</code>만 보여요.</p>
@@ -666,7 +668,7 @@ infra/mac/tailscale-serve.sh    # tailscale serve --bg --tcp 11434 tcp://127.0.0
       <thead><tr><th>리스크</th><th>영향</th><th>대응</th></tr></thead>
       <tbody>
         <tr><td>소형 모델 추출 품질</td><td>관계 누락, 이름 흔들림</td><td>JSON 모드, 용어 사전·예시, 시드로 이름 고정, 20청크 A/B</td></tr>
-        <tr><td>추상구조 연결 누락</td><td>교차 분야 비유가 안 나옴</td><td>검수 리포트, 연결만 다시 추출</td></tr>
+        <tr><td>추상구조 연결 누락</td><td>교차 분야 비유가 안 나옴</td><td>2단계 태그 연결(T-233, 근거 구절 확인), 검수 리포트, 연결만 다시 추출</td></tr>
         <tr><td>맥이 꺼져 있음</td><td>인덱싱 지연</td><td>큐 + 시간창, 사용자 워크스페이스만 클라우드 대체</td></tr>
         <tr><td>호버 지연 2~3초</td><td>체감 느림</td><td>결과 캐시, 키워드와 비유를 한 번에 뽑는 "빠른 모드" 실험</td></tr>
         <tr><td>LightRAG 버전 변화</td><td>API·저장 형식 변경</td><td>버전 고정, 업그레이드 전 e2e와 평가 재실행</td></tr>
