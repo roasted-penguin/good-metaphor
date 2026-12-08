@@ -819,8 +819,21 @@ test('교정 진단(T-220): 로그아웃이면 내 태그 예문을 쓸 수 없�
   const r = await send({ type: 'agent:diagnose', payload: { sentence: FOCUS_SENTENCE }, orig: { analogy: '메이플로 치면 메소와 같아요.', evidence: { nodeId: 'meso', nodeLabel: '메소' }, candidates: [{ id: 'meso' }, { id: 'u:focus' }] }, downNodeId: 'meso' });
   expect(r.ok).toBe(true);
   expect(r.data.evidence.nodeId).toBe('u:focus');
-  expect(r.data.action).toEqual({ kind: 'example', nodeId: 'u:focus', tagId: 'u_focus', tagLabel: '몰입 시간', text: FOCUS_MASKED });
+  // 회귀 확인(T-221) 결과 action.impact 가 함께 실린다 — 나머지 필드만 본다
+  expect(r.data.action).toMatchObject({ kind: 'example', nodeId: 'u:focus', tagId: 'u_focus', tagLabel: '몰입 시간', text: FOCUS_MASKED });
+  expect(r.data.action.impact).toBeTruthy();
   expect((await send({ type: 'overlay:get' })).data.tags[0].examples, '누르기 전에는 쓰지 않는다').toEqual(['손으로 적은 예문은 그대로 남아야 한다.']);
+  // T-234: 예문 제안이면 "고정만"의 회귀 확인도 싣고, 기본 버튼을 정해 둔다(예문이 다른 문장을 바꾸면 고정만)
+  expect(r.data.action.pinImpact).toBeTruthy();
+  expect(r.data.action.defaultKind).toBe(r.data.action.impact.changed > 0 ? 'pin' : 'example');
+  // "고정만"(kind pin)을 고르면 pinOnly 기록이라 내 태그 예문은 그대로
+  const only = await send({ type: 'agent:diagnose-apply', kind: 'pin', sentence: FOCUS_SENTENCE, downNodeId: 'meso', nodeId: 'u:focus' });
+  expect(only.ok).toBe(true);
+  expect(only.data.kind).toBe('pin');
+  const last = await ext.page.evaluate(async () => (await chrome.storage.local.get('feedback')).feedback.at(-1));
+  expect(last).toMatchObject({ vote: 'pick', pickedNodeId: 'u:focus', pinOnly: true });
+  expect((await send({ type: 'overlay:get' })).data.tags[0].examples, '고정만은 예문을 넣지 않는다').toEqual(['손으로 적은 예문은 그대로 남아야 한다.']);
+  await send({ type: 'feedback-undo', id: only.data.id });
   const ap = await send({ type: 'agent:diagnose-apply', kind: 'example', sentence: FOCUS_SENTENCE, downNodeId: 'meso', nodeId: 'u:focus' });
   expect(ap.ok).toBe(true);
   expect((await send({ type: 'overlay:get' })).data.tags[0].examples).toEqual(['손으로 적은 예문은 그대로 남아야 한다.', FOCUS_MASKED]);
@@ -1271,6 +1284,11 @@ test('로그인 시 500건 상한으로 오래된 👎가 밀려나면 feedbackB
   expect((await send({ type: 'overlay:get' })).data.feedbackBoosts).toEqual({ meso: -0.05 });
   await send({ type: 'feedback', record: { sentence: '마지막 문장', nodeId: 'auction', vote: 'up' } });
   expect((await send({ type: 'overlay:get' })).data.feedbackBoosts).toEqual({});
+  // 👍 문장 벡터(T-234)는 기록과 따로(upVecs), 응답 뒤에 모아서 — 기록에는 벡터가 없고 맵은 최근 100개까지
+  const ups = () => page.evaluate(async () => { const { upVecs = {}, feedback = [] } = await chrome.storage.local.get(['upVecs', 'feedback']); return { n: Object.keys(upVecs).length, inRecords: feedback.filter(r => r.vote === 'up' && r.vec).length }; });
+  await expect.poll(async () => (await ups()).n, { timeout: 30_000 }).toBeGreaterThan(0);
+  expect((await ups()).n).toBeLessThanOrEqual(100);
+  expect((await ups()).inRecords).toBe(0);
 });
 
 test('로그아웃 상태의 같은 노드 👎 3건은 오버레이를 바꾸지 않는다 (T-130)', async ({ ext }) => {
@@ -2694,6 +2712,34 @@ test('제보 제외(T-118): 같은 공통 노드에 서로 다른 문장 fact �
   expect(r3.data.debug.feedback.reported).toEqual([x]);
   expect(r3.data.debug.candidates.map(c => c.id)).not.toContain(x);
   expect(r3.data.evidence?.nodeId).not.toBe(x);
+});
+
+// 커뮤니티 출처 줄(T-214): 근거가 sourceKind community 노드면 말풍선에 한 줄, 사이트 이름은 출처 정책에서
+const SOURCE_POLICY_DISK = JSON.parse(readFileSync(new URL('../../extension/data/common/source-policy.json', import.meta.url), 'utf8'));
+test('커뮤니티 출처 줄(T-214): 커뮤니티 노드 근거면 "커뮤니티에서 확인한 사실이에요 · 사이트", 공식 노드면 없음', async ({ context, ext }) => {
+  const r = await ext.send({ type: 'explain', sentence: '출처줄테스트 드메 장비는 아이템 드롭률과 메소 획득량을 늘려 사냥 수입을 올린다.', word: '', context: '', pageTitle: 't' });
+  const node = COMMON.nodes.find(n => n.id === r.data.evidence?.nodeId);
+  expect(node?.sourceKind, `근거 ${r.data.evidence?.nodeId}가 커뮤니티 출처 노드`).toBe('community');
+  const labels = SOURCE_POLICY_DISK.interests.maplestory.community.filter(c => node.sources.some(u => u.includes(c.host))).map(c => c.label);
+  expect(labels.length).toBeGreaterThan(0);
+  expect(r.data.evidence.sourceNote.sites).toEqual(labels);
+  expect(r.data.evidence.sourceNote.text).toBe(`커뮤니티에서 확인한 사실이에요 · ${labels.join('·')}`);
+
+  const page = await context.newPage();
+  await page.goto('http://127.0.0.1:8766/');
+  // 다른 테스트의 배치에 영향을 주지 않게 테스트 페이지 맨 위에만 문단을 끼운다
+  await page.evaluate(s => { const p = document.createElement('p'); p.id = 'p12'; p.textContent = s; document.body.prepend(p); }, '출처줄테스트 드메 장비는 아이템 드롭률과 메소 획득량을 늘려 사냥 수입을 올린다.');
+  await altHover(page, '#p12');
+  await expect.poll(() => tooltip(page)).toContain(r.data.evidence.sourceNote.text);
+  // 메이플 테마(툴팁풍)에서도 줄 색이 테마 변수로 칠해진다
+  const color = await page.evaluate(() => getComputedStyle(document.getElementById('good-metaphor-host').shadowRoot.querySelector('.srcnote')).color);
+  expect(color).not.toBe('rgb(0, 0, 0)');
+
+  // 공식만인 노드 근거(#p1 변동금리)는 줄이 없다
+  const off = await ext.send({ type: 'explain', sentence: '변동금리 대출은 기준금리가 오르면 매달 내는 이자도 함께 늘어난다.', word: '', context: '', pageTitle: 't' });
+  const offNode = COMMON.nodes.find(n => n.id === off.data.evidence?.nodeId);
+  expect(offNode?.sourceKind, `근거 ${off.data.evidence?.nodeId}는 공식 출처 노드`).toBeUndefined();
+  expect(off.data.evidence.sourceNote).toBeUndefined();
 });
 
 serverTest('제보 제외(T-118): 서버 결과 근거가 제보 제외 노드면 로컬로 대체(reason reported)', async ({ ext }) => {

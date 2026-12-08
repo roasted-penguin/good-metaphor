@@ -11,6 +11,23 @@ export function addRecord(list, record) {
   return next.length > FEEDBACK_MAX ? next.slice(next.length - FEEDBACK_MAX) : next;
 }
 
+// 👍 문장 벡터(T-234 판정). 👍는 교정 진단 회귀 확인(verify_history, 최근 200문장)에서 "잘 맞던 문장"으로만 쓰인다.
+// 피드백 기록과 따로 둔다(chrome.storage.local upVecs = { [sentenceHash]: { vec, ts } }, 최근 UP_VEC_MAX개):
+// 기록에 넣으면 👍마다 기록 배열 전체(벡터 포함)를 다시 써서 느려졌다(PR #141 e2e 500건 상한 시간 초과).
+// 계산은 피드백 응답 뒤에 모아서 한다(background flushUpVecs). 768차원 소수 4자리 한 건 약 5.7KB, 100건이면 약 0.6MB
+export const UP_VEC_MAX = 100;
+/** upVecs 맵을 ts가 최근인 max개로 줄인다. 바뀐 것이 없으면 받은 객체 그대로 */
+export function capUpVecMap(map, max = UP_VEC_MAX) {
+  const entries = Object.entries(map || {}).filter(([, v]) => Array.isArray(v?.vec) && v.vec.length);
+  if (entries.length <= max && entries.length === Object.keys(map || {}).length) return map || {};
+  return Object.fromEntries(entries.sort((x, y) => (y[1].ts || 0) - (x[1].ts || 0)).slice(0, max));
+}
+/** 벡터 없는 👍 기록에 upVecs의 같은 문장 벡터를 붙인 사본(verify_history 입력용, 저장하지 않는다) */
+export function withUpVectors(records, map) {
+  if (!map || !Object.keys(map).length) return records;
+  return (records || []).map(r => (r?.vote === 'up' && !r.vec && map[r.sentenceHash]?.vec ? { ...r, vec: map[r.sentenceHash].vec } : r));
+}
+
 export function removeRecord(list, id) {
   return list.filter(r => r.id !== id);
 }

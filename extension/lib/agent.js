@@ -81,8 +81,8 @@ export function takeDailyCall(state, day, cap) {
 const FORMAT_NOTE = '\n\n[형식 오류] 앞 답은 정한 JSON이 아니었어요. 함수 호출 기능을 쓰지 말고, {"action": "<도구 이름>", "args": {...}} 또는 {"final": {...}} 객체 하나만 글자로 출력한다.';
 // 남은 차례가 하나뿐일 때 붙이는 문구(T-222: 끝까지 도구만 부르다 단계 상한에 닿는 일을 줄인다)
 export const LAST_NOTE = '\n\n[마지막 차례] 이번이 마지막이다. 도구를 부르지 말고 지금까지 결과로 {"final": {...}}을 낸다. 맞는 개념이 없으면 nodeId는 null이다.';
-// 같은 도구·같은 인자를 처음 되풀이했을 때의 관찰(두 번째면 멈춘다)
-export const REPEAT_NOTE = '[반복] 이미 같은 인자로 불렀어요. 위 결과를 다시 보고 다른 도구를 부르거나 final을 낸다.';
+// 같은 도구·같은 인자를 처음 되풀이했을 때의 관찰(두 번째면 멈춘다). 뒤에 앞 결과를 다시 싣는다(T-237)
+export const REPEAT_NOTE = '[반복] 이미 같은 인자로 불러 읽은 결과예요. 도구는 다시 돌리지 않았다. 이 결과로 final을 내거나 다른 도구를 부른다.';
 
 /**
  * 루프를 돈다.
@@ -91,21 +91,23 @@ export const REPEAT_NOTE = '[반복] 이미 같은 인자로 불렀어요. 위 �
  * - ask(system, user, { json: true }) → 응답 문자열. 던지면(체인 소진 등) 'llm-error'로 멈춘다.
  * - budget: { take: async () => bool } (선택). LLM 호출마다 먼저 부르고, false면 'daily-cap'으로 멈춘다.
  * - 형식이 틀리면 한 번 다시 묻고(교정 문구), 또 틀리면 'format'으로 멈춘다. 다시 묻기도 호출 상한에 든다.
- * - 같은 도구를 같은 인자로 다시 부르면 도구는 돌리지 않고 "[반복]" 관찰을 붙여 이어 간다. maxRepeats(기본 1)번을 넘으면 'repeat'으로 멈춘다(T-222).
+ * - 같은 도구를 같은 인자로 다시 부르면 도구는 돌리지 않고 "[반복]" 관찰 + 앞 결과를 붙여 이어 간다. maxRepeats(기본 1)번을 넘으면 'repeat'으로 멈춘다(T-222).
+ *   반복은 단계에 세지 않는다(T-237). LLM 호출은 실제로 했으니 호출 상한에는 든다.
  * - 남은 단계·호출이 하나뿐인 차례에는 "[마지막 차례]" 문구를 붙여 final을 내게 한다(T-222).
+ *   reserveCalls(기본 0, T-237): 그만큼 일찍 붙인다. 검증에 진 final을 고칠 호출을 상한 안에 남겨 두는 것이다(상한을 늘리지 않는다).
  * - verify(final, { stepsLeft, callsLeft }) (선택, T-220 에이전트 3의 검증기. 남은 단계·호출은 T-222): { ok, reason?, feedback?, value? }를 돌려준다. 지면 실패 답과
  *   "[검증 실패] feedback"을 기록에 붙여 다시 묻는다(Reflexion식). maxVerifies번 지면 'verify'로 멈춘다.
- *   다시 묻기도 단계·호출 상한에 든다.
+ *   다시 묻기도 단계·호출 상한에 든다. 결과에 soft: true가 있으면(T-234 교정 진단의 고칠 기회 되묻기) 시도 수에 세지 않는다.
  * 돌려주는 값: { final, stop, error, trace, calls, steps, observations, verified, lastFinal }
  *   stop: null(final) | 'steps' | 'calls' | 'repeat' | 'format' | 'llm-error' | 'daily-cap' | 'verify'
  *   trace: [{ step, type: 'action'|'final'|'verify'|'format'|'stop', tool?, args?, ok?, reason?, ms, error? }] (debug.trace, 평가 도구가 읽는다)
  *   verified: 마지막 verify 결과(검증기가 없으면 null), lastFinal: 마지막으로 받은 final(검증에 진 것 포함)
  */
-export async function runAgent({ system, user, tools = {}, ask, maxSteps = AGENT_MAX_STEPS, maxCalls = AGENT_MAX_CALLS, budget = null, verify = null, maxVerifies = 2, maxRepeats = 1, now = Date.now }) {
+export async function runAgent({ system, user, tools = {}, ask, maxSteps = AGENT_MAX_STEPS, maxCalls = AGENT_MAX_CALLS, budget = null, verify = null, maxVerifies = 2, maxRepeats = 1, reserveCalls = 0, now = Date.now }) {
   const trace = [];
   const observations = [];
   const history = [];
-  const tried = new Set();
+  const tried = new Map(); // 행동 키 → 그때 관찰 글(반복이면 다시 싣는다, T-237)
   let calls = 0, steps = 0, verifies = 0, repeats = 0;
   let verified = null, lastFinal = null;
   const done = (final, stop, error = null) => {
@@ -122,8 +124,8 @@ export async function runAgent({ system, user, tools = {}, ask, maxSteps = AGENT
     if (calls >= maxCalls) return { stop: 'calls' };
     if (budget && !(await budget.take())) return { stop: 'daily-cap' };
     calls++;
-    // 남은 단계·호출이 이번 하나뿐이면 final을 내라고 알린다
-    const last = steps + 1 >= maxSteps || calls >= maxCalls;
+    // 남은 단계·호출이 이번 하나뿐이면(reserveCalls만큼 남겨 둔 고칠 차례는 빼고) final을 내라고 알린다
+    const last = steps + 1 >= maxSteps - reserveCalls || calls >= maxCalls - reserveCalls;
     // jsonObject: 제공자가 JSON 객체 모드를 지원하면 켠다(providers.js 등록부 jsonObject, T-222)
     try { return { text: await ask(system, prompt(note + (last ? LAST_NOTE : '')), { json: true, jsonObject: true }) }; }
     catch (e) { return { stop: 'llm-error', error: String(e?.message || e) }; }
@@ -141,8 +143,8 @@ export async function runAgent({ system, user, tools = {}, ask, maxSteps = AGENT
       act = parseAction(r.text);
       if (!act) return done(null, 'format');
     }
-    steps++;
     if (act.type === 'final') {
+      steps++;
       trace.push({ step: steps, type: 'final', ms: now() - t0 });
       lastFinal = act.final;
       if (!verify) return done(act.final, null);
@@ -150,7 +152,8 @@ export async function runAgent({ system, user, tools = {}, ask, maxSteps = AGENT
       verified = (await verify(act.final, { stepsLeft: maxSteps - steps, callsLeft: maxCalls - calls })) || { ok: false };
       trace.push({ step: steps, type: 'verify', ok: !!verified.ok, ...(verified.ok ? {} : { reason: verified.reason || null }), ms: now() - t1 });
       if (verified.ok) return done(act.final, null);
-      if (++verifies >= maxVerifies) return done(null, 'verify');
+      // soft(T-234): 숨길 문제가 아니라 고칠 기회만 주는 되묻기. 검증 시도 수(maxVerifies)에 세지 않는다(단계·호출 상한에는 든다)
+      if (!verified.soft && ++verifies >= maxVerifies) return done(null, 'verify');
       history.push({
         action: clip(JSON.stringify({ final: act.final }), OBS_MAX),
         result: `[검증 실패] ${verified.feedback || '검증을 통과하지 못했어요.'}`
@@ -161,12 +164,13 @@ export async function runAgent({ system, user, tools = {}, ask, maxSteps = AGENT
     const argsText = clip(JSON.stringify(act.args), ARGS_MAX);
     if (tried.has(key)) {
       trace.push({ step: steps, type: 'action', tool: act.name, args: argsText, ms: now() - t0, error: '반복' });
-      // 한 번은 봐준다(T-222: Nemotron이 사실을 읽은 뒤 같은 확인을 한 번 더 부르는 일이 잦다). 도구는 다시 돌리지 않는다
+      // 한 번은 봐준다(T-222: Nemotron이 사실을 읽은 뒤 같은 확인을 한 번 더 부르는 일이 잦다). 도구는 다시 돌리지 않고,
+      // 단계에도 세지 않는다(T-237 dg10: 반복으로 차례를 써서 끝맺음을 고칠 차례가 없었다). 앞 결과를 다시 실어 바로 답하게 한다
       if (++repeats > maxRepeats) return done(null, 'repeat');
-      history.push({ action: JSON.stringify({ action: act.name, args: act.args }), result: REPEAT_NOTE });
+      history.push({ action: JSON.stringify({ action: act.name, args: act.args }), result: clip(`${REPEAT_NOTE} 앞 결과: ${tried.get(key)}`, OBS_MAX) });
       continue;
     }
-    tried.add(key);
+    steps++;
     let result, error = null;
     const tool = Object.hasOwn(tools, act.name) ? tools[act.name] : null;
     if (!tool) error = '모르는 도구';
@@ -178,10 +182,9 @@ export async function runAgent({ system, user, tools = {}, ask, maxSteps = AGENT
     if (error) entry.error = error;
     trace.push(entry);
     if (!error) observations.push({ tool: act.name, args: act.args, result });
-    history.push({
-      action: JSON.stringify({ action: act.name, args: act.args }),
-      result: clip(JSON.stringify(error ? { error } : result ?? null), OBS_MAX)
-    });
+    const obs = clip(JSON.stringify(error ? { error } : result ?? null), OBS_MAX);
+    tried.set(key, obs);
+    history.push({ action: JSON.stringify({ action: act.name, args: act.args }), result: obs });
   }
   return done(null, 'steps');
 }

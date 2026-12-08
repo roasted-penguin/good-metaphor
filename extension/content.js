@@ -458,6 +458,9 @@
         .chip.alt, .chip.reason { cursor: pointer; padding: 3px 10px; background: transparent; border: 1px solid var(--line); color: var(--ink); }
         .chip.reason { color: var(--muted); }
         .chip.ver { background: transparent; color: var(--muted); padding-left: 2px; padding-right: 2px; }
+        /* 커뮤니티 출처 줄(T-214): 근거 칩 아래 작은 한 줄. 색은 테마 변수(메이플 툴팁·중립 모두) */
+        .srcnote { margin: 4px 0 0; font-size: 11.5px; color: var(--muted); }
+        .srcnote::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
         .chip.alt:hover, .chip.reason:hover { background: var(--chip-bg); }
         /* 이어 묻기 (T-216, ADR 0017): 같은 테마 토큰을 쓴다(관심사 테마를 따름, 규칙 6) */
         .fu { max-height: 240px; overflow-y: auto; }
@@ -475,6 +478,7 @@
         .dg-open { margin-top: 6px; }
         .dg { max-height: 240px; overflow-y: auto; }
         .dg-ex::before { content: "“"; } .dg-ex::after { content: "”"; }
+        .dg-warn { color: var(--accent); } .dg-warn-ex { padding-left: 8px; }
       </style>
       <div class="box" role="dialog" aria-live="polite"></div>`;
     box = shadow.querySelector('.box');
@@ -496,7 +500,9 @@
   // 근거 옆 "검수 2026-10"(T-118): 공통 노드의 검수 날짜를 연-월로. 사용자 노드·날짜 없음이면 안 보인다
   function verifiedChip(ev) {
     const ym = ev.source !== 'user' && /^\d{4}-\d{2}-\d{2}$/.test(ev.verifiedAt || '') ? ev.verifiedAt.slice(0, 7) : '';
-    return ym ? `<span class="chip ver" title="공식 자료로 사실을 확인한 달이에요">검수 ${esc(ym)}</span>` : '';
+    // 커뮤니티 출처 노드(T-214)는 공식 자료만으로 확인한 게 아니라서 제목을 바꾼다
+    const title = ev.sourceNote ? '출처 자료로 사실을 확인한 달이에요' : '공식 자료로 사실을 확인한 달이에요';
+    return ym ? `<span class="chip ver" title="${title}">검수 ${esc(ym)}</span>` : '';
   }
 
   // 말풍선 배치(T-109): 호버할 때 정한 줄(lineIndex)의 지금 rect 아래, 넘치면 그 줄 위. 가로는 호버 때 커서 x(anchorX).
@@ -639,9 +645,12 @@
       return render({ ...view, dg: { ...dg, applying: false, applied: null, applyError: res?.ok ? '' : (res?.error || '되돌리지 못했어요.') } });
     }
     if (!d.action) return;
+    // 예문이 다른 문장을 바꾸면(T-234) 예문은 한 번 더 눌러야 한다: dg-ex-ask는 확인 줄만 연다
+    if (act === 'dg-ex-ask') return render({ ...view, dg: { ...dg, exAsk: true } });
+    const kind = act === 'dg-apply-pin' ? 'pin' : act === 'dg-apply-ex' ? 'example' : d.action.kind;
     const next = { ...dg, applying: true };
     render({ ...view, dg: next });
-    const res = await ask('agent:diagnose-apply', { kind: d.action.kind, sentence: current.payload.sentence, downNodeId: d.downNodeId, nodeId: d.action.nodeId, provider: d.debug?.provider || '', topHost });
+    const res = await ask('agent:diagnose-apply', { kind, sentence: current.payload.sentence, downNodeId: d.downNodeId, nodeId: d.action.nodeId, provider: d.debug?.provider || '', topHost });
     if (!current || current.key !== key || view?.dg !== next) return;
     render({ ...view, dg: { ...dg, applying: false, applied: res?.ok ? res.data : null, applyError: res?.ok ? '' : (res?.error || '저장하지 못했어요.') } });
   }
@@ -657,13 +666,33 @@
       h += `<div class="row"><span class="label">다시 보면</span><span class="analogy">${esc(d.analogy)}</span></div>`;
       if (d.evidence) h += `<div class="chips"><span class="chip ${d.evidence.source === 'user' ? 'user' : ''}">근거: ${esc(d.evidence.nodeLabel)}</span></div>`;
       const a = d.action;
+      // 회귀 확인(T-221): 누르기 전에 이 조치가 다른 문장 결과를 바꾸는지 background가 잰 한 줄(고정 문구)
+      const warn = im => {
+        if (!im?.note) return '';
+        let w = `<div class="muted note dg-warn">${esc(im.note)}</div>`;
+        for (const s of im.samples || []) w += `<div class="muted note dg-warn-ex">${esc(s.sentence)}: ${esc(s.from)} → ${esc(s.to)}</div>`;
+        return w;
+      };
+      const dis = dg.applying ? ' disabled' : '';
       if (dg.applied) {
         h += `<div class="fbbar dg-done"><span>${dg.applied.kind === 'example' ? '고정하고 내 태그 예문으로 넣었어요' : '이 문장은 이 개념으로 고정했어요'}</span><button data-act="dg-undo">되돌리기</button></div>`;
+      } else if (a?.kind === 'example' && a.confirmExample) {
+        // 예문이 다른 문장 결과를 바꾸면(또는 확인을 못 했으면) 기본은 고정만, 예문은 한 번 더 눌러야(T-234)
+        h += warn(a.pinImpact);
+        h += `<div class="chips"><button class="chip alt" data-act="dg-apply-pin"${dis}>이 비유로 고정</button></div>`;
+        if (!dg.exAsk) h += `<div class="chips"><button class="chip" data-act="dg-ex-ask"${dis}>예문으로도 넣기…</button></div>`;
+        else {
+          h += warn(a.impact) || '<div class="muted note dg-warn">다른 문장에 주는 영향을 확인하지 못했어요.</div>';
+          h += `<div class="ask">그래도 내 태그 '${esc(a.tagLabel)}'에 이 문장을 예문으로 넣을까요?</div><div class="muted note dg-ex">${esc(a.text)}</div>`;
+          h += `<div class="chips"><button class="chip" data-act="dg-apply-ex"${dis}>그래도 예문으로 넣기</button></div>`;
+        }
       } else if (a?.kind === 'example') {
+        h += warn(a.impact);
         h += `<div class="ask">내 태그 '${esc(a.tagLabel)}'에 이 문장을 예문으로 넣을까요?</div><div class="muted note dg-ex">${esc(a.text)}</div>`;
-        h += `<div class="chips"><button class="chip alt" data-act="dg-apply"${dg.applying ? ' disabled' : ''}>고정하고 예문으로 넣기</button></div>`;
+        h += `<div class="chips"><button class="chip alt" data-act="dg-apply"${dis}>고정하고 예문으로 넣기</button></div>`;
       } else if (a?.kind === 'pin') {
-        h += `<div class="chips"><button class="chip alt" data-act="dg-apply"${dg.applying ? ' disabled' : ''}>이 비유로 고정</button></div>`;
+        h += warn(a.impact);
+        h += `<div class="chips"><button class="chip alt" data-act="dg-apply"${dis}>이 비유로 고정</button></div>`;
       }
       if (dg.applyError) h += `<div class="muted note err">${esc(dg.applyError)}</div>`;
     } else {
@@ -761,6 +790,8 @@
       }
       if (r.evidence && !state.busy) {
         html += `<div class="chips"><span class="chip ${r.evidence.source === 'user' ? 'user' : ''}" title="${r.evidence.source === 'user' ? '내 저장소' : '공통 저장소'}">근거: ${esc(r.evidence.nodeLabel)}</span>${verifiedChip(r.evidence)}${r.evidence.tagLabel ? `<span class="chip tag" title="공유하는 추상 구조">${esc(r.evidence.tagLabel)}</span>` : ''}${r.feedbackApplied ? '<span class="chip fb" title="내가 남긴 피드백으로 바뀐 결과예요">내 피드백 반영</span>' : ''}</div>`;
+        // 근거가 커뮤니티 출처 노드면 한 줄(T-214). 문구는 background가 출처 정책으로 만든다
+        if (r.evidence.sourceNote?.text) html += `<div class="srcnote" title="커뮤니티 글에서 읽은 사실을 다른 출처와 맞춰 보고 우리 말로 적었어요">${esc(r.evidence.sourceNote.text)}</div>`;
       }
       const thumbs = state.thanked
         ? '<span class="thanks">고마워요</span>'
@@ -782,7 +813,7 @@
       else if (act === 'fu-open') { render({ ...view, fu: { open: true, busy: false, items: [] } }); box.querySelector('.fu-in')?.focus(); }
       else if (act === 'fu-ask') onFollowup(b.dataset.kind);
       else if (act === 'dg-run') onDiagnose();
-      else if (act === 'dg-apply' || act === 'dg-undo') onDiagnoseApply(act);
+      else if (act === 'dg-apply' || act === 'dg-apply-pin' || act === 'dg-apply-ex' || act === 'dg-ex-ask' || act === 'dg-undo') onDiagnoseApply(act);
       else onFeedback(act, b.dataset);
     }));
     const fuForm = box.querySelector('.fu-form');

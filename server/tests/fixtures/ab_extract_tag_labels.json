@@ -1,0 +1,1063 @@
+{
+ "_comment": "T-236 손 판정: 게임 개념 → 태그 연결이 입력 글로 뒷받침되는지. 기준: 그 개념 자체의 규칙을 글이 말하고 태그 설명과 맞으면 ok. 그래프 노드 tags에 없어도 글이 말하면 ok(그래프 일치와 다름). why는 틀린 이유, from은 처음 나온 곳. 범위: gemma4:12b think=off 고정본 20청크의 한 번 추출, 2단계 v1(T-233), 2단계 v2(T-236) 결과. (청크, 개념, 태그)마다 하나라 출처가 달라도 같은 짝은 같은 판정. T-238: 홀드아웃 고정본(ab_extract_chunks_holdout.json, 가이드 20개 첫 청크)의 2단계 v2 결과(1단계 연결 + 2단계 연결) 전부를 같은 기준으로 더함(from = 홀드아웃 2단계 v2). verify·verify-all·drop은 이 연결의 부분집합이라 미판정이 생기지 않는다.",
+ "source": "gemma4:12b think=off: 한 번 추출·steps=two(T-233)·steps=two tag=v2(T-236), 2026-12-09; 홀드아웃 gemma4:12b think=off steps=two tag=v2(T-238), 2026-12-09",
+ "labels": [
+  {
+   "chunk": "guide-377-0",
+   "entity": "레벨",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-377-0",
+   "entity": "어빌리티 포인트",
+   "label": "단계적 해금",
+   "ok": false,
+   "why": "근거는 하이퍼 스킬 이야기",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-377-0",
+   "entity": "스킬 포인트",
+   "label": "단계적 해금",
+   "ok": false,
+   "why": "근거는 하이퍼 스킬 이야기",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-377-0",
+   "entity": "하이퍼 스탯",
+   "label": "단계적 해금",
+   "ok": false,
+   "why": "근거는 하이퍼 스킬 이야기, 하이퍼 스탯 해금 조건은 글에 없음",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-377-0",
+   "entity": "하이퍼 스킬",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-377-0",
+   "entity": "V 매트릭스",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-387-0",
+   "entity": "보스 공동 보상 습득 권한",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-396-0",
+   "entity": "아케인포스",
+   "label": "단계적 해금",
+   "ok": false,
+   "why": "근거는 일일 퀘스트 단축 이야기",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-396-0",
+   "entity": "아케인리버 스페셜 컨텐츠",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-396-0",
+   "entity": "일일 퀘스트",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-396-0",
+   "entity": "일일 퀘스트",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-397-0",
+   "entity": "메소마켓",
+   "label": "기간당 한도",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-397-0",
+   "entity": "메소마켓",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-405-0",
+   "entity": "6차 전직",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-405-0",
+   "entity": "HEXA 매트릭스",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-405-0",
+   "entity": "HEXA 코어",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-405-0",
+   "entity": "코어 강화",
+   "label": "단계적 해금",
+   "ok": false,
+   "why": "코어 활성화 재료는 해금 구조가 아님",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-407-0",
+   "entity": "메이플 유니온",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-407-0",
+   "entity": "메이플 유니온",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-407-0",
+   "entity": "유니온 스탯",
+   "label": "최소 요구 조건",
+   "ok": false,
+   "why": "시작 조건은 유니온 이야기",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-407-0",
+   "entity": "유니온 스탯",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-407-0",
+   "entity": "확장 스탯",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-412-0",
+   "entity": "스타포스 강화",
+   "label": "보유 자산 손실 위험",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-412-0",
+   "entity": "스타포스 강화",
+   "label": "단계별 비용 증가",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-414-0",
+   "entity": "장비 전승",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-414-0",
+   "entity": "장비 전승",
+   "label": "단계적 해금",
+   "ok": false,
+   "why": "전수 가능 범위는 앞 단계 해금이 아님",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-414-0",
+   "entity": "스타포스 강화",
+   "label": "최소 요구 조건",
+   "ok": false,
+   "why": "레벨 40 조건은 장비 전승 이야기",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-414-0",
+   "entity": "주문서 강화",
+   "label": "최소 요구 조건",
+   "ok": false,
+   "why": "레벨 40 조건은 장비 전승 이야기",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-414-0",
+   "entity": "주문서 강화",
+   "label": "보유 자산 손실 위험",
+   "ok": false,
+   "why": "추출 장비 소멸은 장비 전승 이야기",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-456-0",
+   "entity": "버닝 필드",
+   "label": "한시적 배율 효과",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-456-0",
+   "entity": "버닝 필드",
+   "label": "수확 체감",
+   "ok": false,
+   "why": "단계가 높을수록 증가는 수확 체감이 아님",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-456-0",
+   "entity": "버닝 단계",
+   "label": "한시적 배율 효과",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-456-0",
+   "entity": "버닝 단계",
+   "label": "기간당 한도",
+   "ok": false,
+   "why": "시간대 규칙이지 기간당 상한이 아님",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-456-0",
+   "entity": "추가 경험치",
+   "label": "한시적 배율 효과",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-456-0",
+   "entity": "파티 퀘스트",
+   "label": "한시적 배율 효과",
+   "ok": false,
+   "why": "근거는 버닝 필드 이야기",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-456-0",
+   "entity": "파티 퀘스트",
+   "label": "허용 시간대 제한",
+   "ok": false,
+   "why": "근거는 버닝 필드 이야기",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-456-0",
+   "entity": "보스 컨텐츠",
+   "label": "한시적 배율 효과",
+   "ok": false,
+   "why": "근거는 버닝 필드 이야기",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-456-0",
+   "entity": "보스 컨텐츠",
+   "label": "허용 시간대 제한",
+   "ok": false,
+   "why": "근거는 버닝 필드 이야기",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-458-0",
+   "entity": "보스 파티 모집 게시판",
+   "label": "기간당 한도",
+   "ok": false,
+   "why": "주간 보스 처치 상한은 게시판 규칙이 아님",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-458-0",
+   "entity": "레드 PC",
+   "label": "기간당 한도",
+   "ok": false,
+   "why": "주간 보스 처치 상한은 레드 PC 규칙이 아님",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-458-0",
+   "entity": "보스 파티 모집",
+   "label": "기간당 한도",
+   "ok": false,
+   "why": "주간 보스 처치 상한은 파티 모집 규칙이 아님",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-463-0",
+   "entity": "몬스터파크",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-463-0",
+   "entity": "몬스터파크",
+   "label": "기간당 한도",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-463-0",
+   "entity": "레벨 범위 몬스터",
+   "label": "최소 요구 조건",
+   "ok": false,
+   "why": "입장 레벨은 몬스터파크 이야기",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-463-0",
+   "entity": "레벨 범위 몬스터",
+   "label": "기간당 한도",
+   "ok": false,
+   "why": "클리어 횟수는 몬스터파크 이야기",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "patch-746-1",
+   "entity": "퀵패스",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "patch-766-3",
+   "entity": "아이템 버닝",
+   "label": "허용 시간대 제한",
+   "ok": false,
+   "why": "근거는 산호 주화 상점 기한, 이벤트 기한은 하루 시간대 제한이 아님",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "patch-773-13",
+   "entity": "챌린저스 패스",
+   "label": "기간당 한도",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "patch-773-13",
+   "entity": "챌린저스 패스",
+   "label": "공유되는 누적 혜택",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "patch-773-13",
+   "entity": "주간 미션",
+   "label": "기간당 한도",
+   "ok": false,
+   "why": "주간 상한은 챌린저스 패스 포인트 이야기",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "patch-773-13",
+   "entity": "주간 미션",
+   "label": "공유되는 누적 혜택",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "patch-799-1",
+   "entity": "스타포스 강화",
+   "label": "단계별 비용 증가",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "patch-799-1",
+   "entity": "스타포스 강화",
+   "label": "보유 자산 손실 위험",
+   "ok": true,
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "patch-805-1",
+   "entity": "블루베리 농장",
+   "label": "허용 시간대 제한",
+   "ok": false,
+   "why": "이벤트 기간은 하루 시간대 제한이 아님",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "patch-805-1",
+   "entity": "몬스터파크 핸즈",
+   "label": "한시적 배율 효과",
+   "ok": false,
+   "why": "글에 몬스터파크 핸즈 규칙이 없음(목록 이름뿐)",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "patch-805-1",
+   "entity": "메소마켓",
+   "label": "한시적 배율 효과",
+   "ok": false,
+   "why": "육성 기간은 챌린저스 월드 이야기",
+   "from": "2단계 v1"
+  },
+  {
+   "chunk": "guide-394-0",
+   "entity": "일괄 구매",
+   "label": "수요와 공급 가격",
+   "ok": false,
+   "from": "2단계 v2",
+   "why": "낮은 가격 순 구매는 가격이 수요·공급으로 오르내리는 구조가 아님"
+  },
+  {
+   "chunk": "guide-405-0",
+   "entity": "코어 활성화",
+   "label": "단계적 해금",
+   "ok": false,
+   "from": "2단계 v2",
+   "why": "근거는 활성화 정의뿐, 앞 단계를 끝내야 열린다는 말이 없음"
+  },
+  {
+   "chunk": "guide-412-0",
+   "entity": "스타포스 강화",
+   "label": "수확 체감",
+   "ok": true,
+   "from": "2단계 v2"
+  },
+  {
+   "chunk": "guide-458-0",
+   "entity": "레드 PC",
+   "label": "최소 요구 조건",
+   "ok": false,
+   "from": "2단계 v2",
+   "why": "레드 PC 접속 제외는 파티 모집 규칙이고 수치 문턱도 아님"
+  },
+  {
+   "chunk": "patch-746-1",
+   "entity": "퀵패스",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "2단계 v2"
+  },
+  {
+   "chunk": "guide-387-0",
+   "entity": "파티장",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "1단계(한 번 추출)"
+  },
+  {
+   "chunk": "guide-396-0",
+   "entity": "일일 퀘스트",
+   "label": "기간당 한도",
+   "ok": true,
+   "from": "1단계(한 번 추출)"
+  },
+  {
+   "chunk": "guide-396-0",
+   "entity": "아케인심볼",
+   "label": "단계적 해금",
+   "ok": false,
+   "from": "1단계(한 번 추출)",
+   "why": "근거는 일일 퀘스트 단축 조건"
+  },
+  {
+   "chunk": "guide-407-0",
+   "entity": "메이플 유니온",
+   "label": "꾸준한 누적 성장",
+   "ok": false,
+   "from": "1단계(한 번 추출)",
+   "why": "유니온 레벨에 따른 확장 스탯 상한은 매일 쌓는 구조가 아님"
+  },
+  {
+   "chunk": "guide-412-0",
+   "entity": "스타포스 강화",
+   "label": "확률형 강화",
+   "ok": true,
+   "from": "1단계(한 번 추출)"
+  },
+  {
+   "chunk": "guide-412-0",
+   "entity": "스타포스 강화",
+   "label": "최소 요구 조건",
+   "ok": false,
+   "from": "1단계(한 번 추출)",
+   "why": "착용 레벨에 따른 최대 스타포스는 참여 문턱이 아님"
+  },
+  {
+   "chunk": "guide-413-0",
+   "entity": "잠재능력 재설정(큐브)",
+   "label": "확률형 강화",
+   "ok": true,
+   "from": "1단계(한 번 추출)"
+  },
+  {
+   "chunk": "guide-413-0",
+   "entity": "잠재능력",
+   "label": "희소성 가치",
+   "ok": true,
+   "from": "1단계(한 번 추출)"
+  },
+  {
+   "chunk": "guide-413-0",
+   "entity": "에디셔널 잠재능력",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "1단계(한 번 추출)"
+  },
+  {
+   "chunk": "guide-418-0",
+   "entity": "익스트림 골드",
+   "label": "한시적 배율 효과",
+   "ok": true,
+   "from": "1단계(한 번 추출)"
+  },
+  {
+   "chunk": "guide-418-0",
+   "entity": "익스트림 레드",
+   "label": "한시적 배율 효과",
+   "ok": true,
+   "from": "1단계(한 번 추출)"
+  },
+  {
+   "chunk": "guide-418-0",
+   "entity": "익스트림 블루",
+   "label": "한시적 배율 효과",
+   "ok": true,
+   "from": "1단계(한 번 추출)"
+  },
+  {
+   "chunk": "guide-418-0",
+   "entity": "익스트림 그린",
+   "label": "한시적 배율 효과",
+   "ok": true,
+   "from": "1단계(한 번 추출)"
+  },
+  {
+   "chunk": "guide-458-0",
+   "entity": "주간 보스",
+   "label": "기간당 한도",
+   "ok": true,
+   "from": "1단계(한 번 추출)"
+  },
+  {
+   "chunk": "guide-458-0",
+   "entity": "보스 파티",
+   "label": "역할 분담",
+   "ok": false,
+   "from": "1단계(한 번 추출)",
+   "why": "글은 모집 절차뿐, 서로 다른 역할을 맡는다는 말이 없음"
+  },
+  {
+   "chunk": "patch-766-3",
+   "entity": "아이템 버닝",
+   "label": "기간당 한도",
+   "ok": false,
+   "from": "1단계(한 번 추출)",
+   "why": "이벤트 종료일은 기간 안 횟수 상한이 아님"
+  },
+  {
+   "chunk": "patch-773-13",
+   "entity": "챌린저스 패스 포인트",
+   "label": "기간당 한도",
+   "ok": true,
+   "from": "1단계(한 번 추출)"
+  },
+  {
+   "chunk": "patch-773-13",
+   "entity": "챌린저스 패스",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "1단계(한 번 추출)"
+  },
+  {
+   "chunk": "patch-805-1",
+   "entity": "챌린저스 월드",
+   "label": "단계적 해금",
+   "ok": false,
+   "from": "1단계(한 번 추출)",
+   "why": "육성 기간에만 열리는 것은 앞 단계 해금이 아님"
+  },
+  {
+   "chunk": "patch-805-1",
+   "entity": "챌린저스 월드 리프",
+   "label": "기간당 한도",
+   "ok": false,
+   "from": "1단계(한 번 추출)",
+   "why": "리프 기간 구분은 횟수 상한이 아님"
+  },
+  {
+   "chunk": "guide-394-0",
+   "entity": "메이플 옥션",
+   "label": "수요와 공급 가격",
+   "ok": false,
+   "from": "1단계(2단계 실행)",
+   "why": "시세 검색 기능만 말하고 가격 형성 구조는 말하지 않음"
+  },
+  {
+   "chunk": "guide-413-0",
+   "entity": "잠재능력",
+   "label": "확률형 강화",
+   "ok": true,
+   "from": "1단계(2단계 실행)"
+  },
+  {
+   "chunk": "guide-414-0",
+   "entity": "잠재능력",
+   "label": "무작위 재추첨",
+   "ok": false,
+   "from": "1단계(2단계 실행)",
+   "why": "전승 때 정해진 확률로 바뀌는 것이지 비용 내고 다시 뽑는 구조가 아님"
+  },
+  {
+   "chunk": "guide-418-0",
+   "entity": "혼돈의 주문서",
+   "label": "확률형 강화",
+   "ok": true,
+   "from": "1단계(2단계 실행)"
+  },
+  {
+   "chunk": "guide-456-0",
+   "entity": "버닝 필드",
+   "label": "허용 시간대 제한",
+   "ok": true,
+   "from": "1단계(2단계 실행)"
+  },
+  {
+   "chunk": "guide-463-0",
+   "entity": "몬스터파크",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "1단계(2단계 실행)"
+  },
+  {
+   "chunk": "patch-746-1",
+   "entity": "에픽 던전",
+   "label": "최소 요구 조건",
+   "ok": false,
+   "from": "1단계(2단계 실행)",
+   "why": "하이마운틴 클리어 조건은 퀵패스 사용 조건"
+  },
+  {
+   "chunk": "patch-746-1",
+   "entity": "퀵패스",
+   "label": "정해진 도전 횟수",
+   "ok": false,
+   "from": "1단계(2단계 실행)",
+   "why": "재설정 횟수는 큐브 이야기"
+  },
+  {
+   "chunk": "patch-805-1",
+   "entity": "챌린저스 월드",
+   "label": "허용 시간대 제한",
+   "ok": false,
+   "from": "1단계(2단계 실행)",
+   "why": "이벤트 기간은 하루 시간대 제한이 아님"
+  },
+  {
+   "chunk": "guide-374-0",
+   "entity": "주문서 강화",
+   "label": "정해진 도전 횟수",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-374-0",
+   "entity": "주문서 강화",
+   "label": "확률형 강화",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-374-0",
+   "entity": "주문의 흔적 피버 타임",
+   "label": "한시적 배율 효과",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-379-0",
+   "entity": "연금술",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-379-0",
+   "entity": "장비 제작",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-379-0",
+   "entity": "장신구 제작",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-379-0",
+   "entity": "전문기술",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-379-0",
+   "entity": "채집",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-386-0",
+   "entity": "하이퍼 스탯",
+   "label": "꾸준한 누적 성장",
+   "ok": false,
+   "why": "레벨업마다 포인트를 받는 것이지 매일 쌓아야 하는 구조가 아님",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-386-0",
+   "entity": "하이퍼 스탯",
+   "label": "단계별 비용 증가",
+   "ok": false,
+   "why": "구간별 포인트 지급량이 늘어나는 이야기, 단계마다 비용이 커진다는 말은 청크에 없음",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-386-0",
+   "entity": "하이퍼 스탯",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-392-0",
+   "entity": "어빌리티",
+   "label": "단계별 비용 증가",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-392-0",
+   "entity": "어빌리티",
+   "label": "무작위 재추첨",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-392-0",
+   "entity": "어빌리티 재설정",
+   "label": "단계별 비용 증가",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-392-0",
+   "entity": "어빌리티 재설정",
+   "label": "무작위 재추첨",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-404-0",
+   "entity": "V 매트릭스",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-404-0",
+   "entity": "특수 코어",
+   "label": "기간당 한도",
+   "ok": false,
+   "why": "7일 뒤 소멸하는 사용 기한이지 기간 안 횟수·양 상한이 아님",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-408-0",
+   "entity": "아티팩트 크리스탈",
+   "label": "공유되는 누적 혜택",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-408-0",
+   "entity": "아티팩트 크리스탈",
+   "label": "재사용 대기",
+   "ok": false,
+   "why": "능력치 유효기간 이야기, 쓴 뒤 기다려야 다시 쓰는 제약이 아님",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-408-0",
+   "entity": "유니온 아티팩트",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-411-0",
+   "entity": "환생의 불꽃",
+   "label": "기간당 한도",
+   "ok": false,
+   "why": "가위 사용 가능 횟수는 기간이 없는 거래 횟수 제한이지 기간당 상한이 아님",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-411-0",
+   "entity": "환생의 불꽃",
+   "label": "확률형 강화",
+   "ok": false,
+   "why": "확률로 추가 옵션을 다시 뽑는 재설정이지 성공·실패가 쌓이는 강화가 아님",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-416-0",
+   "entity": "소울 인챈터",
+   "label": "확률형 강화",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-425-0",
+   "entity": "MVP 등급",
+   "label": "기간당 한도",
+   "ok": false,
+   "why": "주 단위로 등급을 다시 매기는 것이지 기간 안 횟수·양 상한이 아님",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-425-0",
+   "entity": "MVP 등급",
+   "label": "단계적 해금",
+   "ok": false,
+   "why": "구매 금액 문턱으로 정하는 등급이지 앞 단계를 끝내야 열리는 구조가 아님",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-425-0",
+   "entity": "MVP 등급",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-425-0",
+   "entity": "MVP 멤버십",
+   "label": "단계적 해금",
+   "ok": false,
+   "why": "사용 금액에 따른 혜택이라는 소개뿐, 앞 단계를 끝내야 열리는 구조가 아님",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-436-0",
+   "entity": "친밀도",
+   "label": "꾸준한 누적 성장",
+   "ok": false,
+   "why": "쌓으면 레벨이 오른다는 말뿐, 매일 조금씩 쌓아야 하고 몰아서 못 한다는 제약이 없음",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-436-0",
+   "entity": "펫",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-448-0",
+   "entity": "데일리 기프트",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-448-0",
+   "entity": "데일리 기프트",
+   "label": "한시적 배율 효과",
+   "ok": false,
+   "why": "MVP 등급에 따른 특정 일차 보상 배수이지 정해진 시간·기간에만 커지는 효과가 아님",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-454-0",
+   "entity": "룬",
+   "label": "재사용 대기",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-454-0",
+   "entity": "룬",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-462-0",
+   "entity": "파티퀘스트",
+   "label": "기간당 한도",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-462-0",
+   "entity": "파티퀘스트",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-464-0",
+   "entity": "더 시드",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-464-0",
+   "entity": "더 시드",
+   "label": "재사용 대기",
+   "ok": false,
+   "why": "쉼터에서 이어 하기는 쓴 뒤 기다려야 다시 쓰는 제약이 아님",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-464-0",
+   "entity": "더 시드",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-465-0",
+   "entity": "아케인리버 스페셜 컨텐츠",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-465-0",
+   "entity": "에르다 스펙트럼",
+   "label": "기간당 한도",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-465-0",
+   "entity": "에르다 스펙트럼",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-467-0",
+   "entity": "몬스터 컬렉션",
+   "label": "공유되는 누적 혜택",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-468-0",
+   "entity": "무릉도장",
+   "label": "기간당 한도",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-468-0",
+   "entity": "무릉도장",
+   "label": "재사용 대기",
+   "ok": false,
+   "why": "준비 시간 뒤 제한 시간이 흐른다는 이야기, 쓴 뒤 기다려야 다시 쓰는 제약이 아님",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-468-0",
+   "entity": "무릉도장",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-468-0",
+   "entity": "무릉도장 포인트샵",
+   "label": "기간당 한도",
+   "ok": false,
+   "why": "하루 3번은 무릉도장 도전 규칙이지 포인트샵 규칙이 아님(subject '무릉도장'이 이름에 들어 통과)",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-468-0",
+   "entity": "무릉도장 포인트샵",
+   "label": "최소 요구 조건",
+   "ok": false,
+   "why": "Lv.105는 무릉도장 도전 자격이지 포인트샵 규칙이 아님(subject '무릉도장'이 이름에 들어 통과)",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-469-0",
+   "entity": "일반모드",
+   "label": "기간당 한도",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-469-0",
+   "entity": "일반모드",
+   "label": "위험과 보상 맞바꾸기",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-469-0",
+   "entity": "일반모드",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-470-0",
+   "entity": "에픽 던전",
+   "label": "기간당 한도",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-470-0",
+   "entity": "에픽 던전",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-470-0",
+   "entity": "하이마운틴",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  }
+ ]
+}

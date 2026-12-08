@@ -1,6 +1,6 @@
 // 노드 파이프라인(T-194) 관심사별 출처 설정. 목록·초안은 공식·공공 출처만 돈다(D-5). 커뮤니티(메이플 나무위키·인벤, 식당 나무위키·블로그·뉴스, D-8·ADR 0016)는
 // 수집하지 않고, 사람·에이전트가 읽고 우리 문장으로 쓴 후보의 확인용 출처로만 받는다(check가 교차 확인·베낌 검사).
-// 호스트 목록 원본은 tools/source-policy.json(그래프 테스트와 같은 기준)
+// 호스트 목록 원본은 extension/data/common/source-policy.json(그래프 테스트와 같은 기준)
 // - allowHost(host): 공식 호스트(index가 목록 링크를 거를 때)
 // - allowSource(url): 후보 노드 sources에 쓸 수 있는 주소 분류 { kind, site } 또는 null(check가 검사)
 // - listings: 목록 페이지(index가 읽어 상세 페이지 링크를 모은다). linkPattern에 맞는 링크만, titleFilter가 있으면 제목도 맞아야.
@@ -16,7 +16,7 @@ import { classifySource, isOfficialHost } from '../source-policy.mjs';
 const MAPLE = 'https://maplestory.nexon.com';
 
 // 장면 파일(T-213, D-9): tools/node-pipeline/scenes/<관심사>-*.json = 누구나 겪어 본 장면 + 그 장면을 설명한 출처 주소(본문 없음).
-// 출처 주소는 출처 정책(tools/source-policy.json, ADR 0016)을 따른다. 허용·교차 확인 판정은 check가 정책으로 한다
+// 출처 주소는 출처 정책(extension/data/common/source-policy.json, ADR 0016)을 따른다. 허용·교차 확인 판정은 check가 정책으로 한다
 export const SCENES_DIR = new URL('./scenes/', import.meta.url);
 export function sceneFiles(interest) {
   try { return readdirSync(SCENES_DIR).filter(f => f.startsWith(interest + '-') && f.endsWith('.json')).sort(); } catch { return []; }

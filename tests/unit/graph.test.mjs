@@ -197,7 +197,7 @@ test('공통 그래프 aliases: naming-meme.md A 표의 은어가 대응 노드�
     // T-191: 확장 노드의 일상어 겹침 은어(천장·수로·시드 등)도 약한 별칭으로 넣었다
     additional_option: ['환불'], guild_canal: ['수로'], the_seed: ['시드']
   });
-  assert.equal(common.version, '2026.11.28-2'); // T-153 sol_erda 희소성 태그 제거, T-302 noMatchText 추가, T-151 사실 고침, T-167 결정석 NPC·노드 11개 추가, T-172 quick_pass, T-174 사냥 룬 사실, T-177 주간 보스 사실 순서, T-176 trade_fee 태그, T-187 meso_inflation 사실 고쳐 씀, T-189 mvp·cube·boss_entry 사실 순서, T-191 노드 확장, T-196 파이프라인 첫 실제 관문 묶음 10개, T-207 묶음 2 13개, T-208 묶음 3 23개, T-211 묶음 4 12개, T-215 커뮤니티 출처 묶음 13개, T-217 묶음 2 6개
+  assert.equal(common.version, '2026.11.29-1'); // T-153 sol_erda 희소성 태그 제거, T-302 noMatchText 추가, T-151 사실 고침, T-167 결정석 NPC·노드 11개 추가, T-172 quick_pass, T-174 사냥 룬 사실, T-177 주간 보스 사실 순서, T-176 trade_fee 태그, T-187 meso_inflation 사실 고쳐 씀, T-189 mvp·cube·boss_entry 사실 순서, T-191 노드 확장, T-196 파이프라인 첫 실제 관문 묶음 10개, T-207 묶음 2 13개, T-208 묶음 3 23개, T-211 묶음 4 12개, T-215 커뮤니티 출처 묶음 13개, T-217 묶음 2 6개, T-227 ghost_park_charm
 });
 
 test('평가셋에 은어 문장 4개, 대응 노드가 그래프에 있다 (T-114)', () => {
@@ -246,7 +246,7 @@ test('오버레이(사용자 노드)는 sources·verifiedAt이 없어도 통과�
 test('실제 공통 그래프: 모든 노드 출처가 출처 정책을 따르고(공식, 또는 교차 확인된 커뮤니티) 검수 날짜가 있다 (T-118, D-5, D-8·ADR 0016)', () => {
   for (const n of common.nodes) {
     assert.ok(Array.isArray(n.sources) && n.sources.length >= 1, `${n.id} 출처 없음`);
-    assert.deepEqual(checkNodeSources(n, 'maplestory'), [], `${n.id} 출처 정책(tools/source-policy.json): ${n.sources.join(', ')}`);
+    assert.deepEqual(checkNodeSources(n, 'maplestory'), [], `${n.id} 출처 정책(extension/data/common/source-policy.json): ${n.sources.join(', ')}`);
     assert.match(n.verifiedAt, /^\d{4}-\d{2}-\d{2}$/, n.id);
   }
 });

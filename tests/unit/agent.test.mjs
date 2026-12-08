@@ -244,3 +244,55 @@ test('runAgent verify: 검증 실패 재시도도 호출 상한 안', async () =
   assert.equal(r.calls, 1);
   assert.deepEqual(r.lastFinal, { answer: '틀림' });
 });
+
+test('runAgent verify(T-234): soft 실패는 고칠 기회 되묻기라 시도 수(maxVerifies)에 세지 않는다', async () => {
+  const { ask, calls } = scripted([{ final: { answer: '하나' } }, { final: { answer: '둘' } }, { final: { answer: '셋' } }]);
+  let n = 0;
+  const r = await runAgent({ system: 'S', user: 'U', ask, maxVerifies: 1, verify: async () => (++n === 1 ? { ok: false, soft: true, reason: 'unread', feedback: 'facts 읽기' } : { ok: true }) });
+  assert.equal(r.stop, null);
+  assert.deepEqual(r.final, { answer: '둘' });
+  assert.equal(calls.length, 2);
+  assert.match(calls[1].user, /facts 읽기/);
+});
+
+test('runAgent(T-237): 같은 도구·같은 인자 반복은 단계를 쓰지 않고, 앞 결과를 다시 보여 준다', async () => {
+  let runs = 0;
+  const tools = { get_node_facts: { run: async () => { runs++; return { facts: ['처음 읽은 사실'] }; } } };
+  const { ask, calls } = scripted([
+    { action: 'get_node_facts', args: { nodeId: 'a' } },
+    { action: 'get_node_facts', args: { nodeId: 'a' } },
+    { final: { answer: '끝이에요.' } }
+  ]);
+  // 단계 상한 2: 반복이 단계를 쓰면 final 전에 steps로 멈춘다
+  const r = await runAgent({ system: 'S', user: 'U', tools, ask, maxSteps: 2, maxCalls: 4 });
+  assert.equal(r.stop, null);
+  assert.deepEqual(r.final, { answer: '끝이에요.' });
+  assert.equal(r.steps, 2, '도구 1 + final 1, 반복은 단계에 세지 않는다');
+  assert.equal(r.calls, 3, 'LLM 호출은 실제로 한 만큼 센다(상한을 늘리지 않는다)');
+  assert.equal(runs, 1, '도구는 다시 돌리지 않는다');
+  const repeatLine = calls[2].user.split('\n').find(l => l.includes(REPEAT_NOTE));
+  assert.ok(repeatLine, '반복 관찰 문구');
+  assert.ok(calls[2].user.split(REPEAT_NOTE)[1].includes('처음 읽은 사실'), '앞 결과를 다시 싣는다');
+});
+
+test('runAgent(T-237): reserveCalls면 [마지막 차례]를 한 차례 앞당겨 검증 실패를 고칠 호출을 남긴다', async () => {
+  const { ask, calls } = scripted([
+    { action: 'get_node_facts', args: { nodeId: 'a' } },
+    { action: 'get_node_facts', args: { nodeId: 'b' } },
+    { final: { answer: '고칠 답' } },
+    { final: { answer: '고친 답이에요.' } }
+  ]);
+  const lefts = [];
+  const verify = async (f, left) => { lefts.push(left); return f.answer === '고칠 답' ? { ok: false, reason: 'ending', feedback: '해요체로' } : { ok: true }; };
+  const r = await runAgent({ system: 'S', user: 'U', tools: echoTools, ask, maxSteps: 5, maxCalls: 4, reserveCalls: 1, verify });
+  assert.equal(r.stop, null);
+  assert.deepEqual(r.final, { answer: '고친 답이에요.' });
+  assert.ok(!calls[1].user.includes(LAST_NOTE));
+  assert.ok(calls[2].user.endsWith(LAST_NOTE), '남은 호출 2(답 1 + 고치기 1)면 도구를 그만 부르라고 알린다');
+  assert.deepEqual(lefts[0], { stepsLeft: 2, callsLeft: 1 }, '첫 final 뒤 고칠 호출 하나가 남는다');
+  assert.equal(r.calls, 4, '상한은 그대로 4');
+  // 기본(reserveCalls 0)은 지금처럼 마지막 호출에만
+  const d = scripted([{ action: 'get_node_facts', args: { nodeId: 'a' } }, { action: 'get_node_facts', args: { nodeId: 'b' } }, { final: { answer: '끝' } }]);
+  await runAgent({ system: 'S', user: 'U', tools: echoTools, ask: d.ask, maxSteps: 5, maxCalls: 4 });
+  assert.ok(!d.calls[2].user.includes(LAST_NOTE));
+});

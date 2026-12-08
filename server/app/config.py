@@ -36,6 +36,18 @@ DEFAULT_EXTRACT_CLOUD_DAILY_CAP = 50
 # 클라우드 추출(Gemini) 요청 타임아웃(초, T-162). 호버 GeminiLLM 기본값(30초)과 따로
 DEFAULT_EXTRACT_CLOUD_TIMEOUT_S = 120.0
 EXTRACT_FALLBACKS = ("none", "cloud")
+# 맥 추출 단계(T-233). two = 추출 + 게임시스템마다 태그 연결(밤 시간창 실측으로 관문 통과, 기본), one = 추출 한 번(옛 방식)
+EXTRACT_STEPS = ("one", "two")
+DEFAULT_EXTRACT_STEPS = "two"
+# 2단계 태그 연결 프롬프트 판본(T-236). app.extract.TAG_PROMPT_VARIANTS·DEFAULT_TAG_PROMPT와 같아야 한다(테스트가 확인)
+EXTRACT_TAG_PROMPTS = ("v1", "v2")
+DEFAULT_EXTRACT_TAG_PROMPT = "v2"
+# 1단계 태그 관계 처리(T-238). app.extract.STEP1_TAG_MODES·DEFAULT_STEP1_TAGS와 같아야 한다(테스트가 확인)
+EXTRACT_STEP1_TAG_MODES = ("keep", "verify", "drop", "verify-all")
+DEFAULT_EXTRACT_STEP1_TAGS = "verify-all"
+# 확인 호출 프롬프트 판본(T-238). app.extract.TAG_VERIFY_VARIANTS·DEFAULT_TAG_VERIFY와 같아야 한다(테스트가 확인)
+EXTRACT_VERIFY_PROMPTS = ("v1", "v2")
+DEFAULT_EXTRACT_VERIFY_PROMPT = "v2"
 
 
 def _parse_origins(raw: str | None) -> tuple[str, ...]:
@@ -153,6 +165,15 @@ class Settings:
     extract_fallback: str = "none"
     extract_cloud_daily_cap: int = DEFAULT_EXTRACT_CLOUD_DAILY_CAP
     extract_cloud_timeout_s: float = DEFAULT_EXTRACT_CLOUD_TIMEOUT_S
+    # one | two(T-233). 맥 Ollama 추출에만 적용(클라우드 대체는 한 번 추출 그대로)
+    extract_steps: str = DEFAULT_EXTRACT_STEPS
+    # v1 | v2(T-236). 2단계일 때만 쓴다. v2 = 답의 subject가 물은 개념과 맞을 때만 태그 연결
+    extract_tag_prompt: str = DEFAULT_EXTRACT_TAG_PROMPT
+    # keep | verify | drop | verify-all(T-238). 2단계일 때만 쓴다. 1단계가 만든 게임 개념 → 추상구조 관계를 그대로·확인 뒤·버림,
+    # verify-all은 2단계 연결도 확인
+    extract_step1_tags: str = DEFAULT_EXTRACT_STEP1_TAGS
+    # v1 | v2(T-238). verify·verify-all의 확인 호출 프롬프트
+    extract_verify_prompt: str = DEFAULT_EXTRACT_VERIFY_PROMPT
     # 워커가 도는 워크스페이스들. 비우면 (workspace,)
     extract_workspaces: tuple[str, ...] = ()
 
@@ -163,6 +184,14 @@ class Settings:
         validate_workspace(self.workspace)
         if self.extract_fallback not in EXTRACT_FALLBACKS:
             raise ValueError(f"EXTRACT_FALLBACK은 none 또는 cloud만 돼요: {self.extract_fallback!r}")
+        if self.extract_steps not in EXTRACT_STEPS:
+            raise ValueError(f"EXTRACT_STEPS는 one 또는 two만 돼요: {self.extract_steps!r}")
+        if self.extract_tag_prompt not in EXTRACT_TAG_PROMPTS:
+            raise ValueError(f"EXTRACT_TAG_PROMPT는 v1 또는 v2만 돼요: {self.extract_tag_prompt!r}")
+        if self.extract_step1_tags not in EXTRACT_STEP1_TAG_MODES:
+            raise ValueError(f"EXTRACT_STEP1_TAGS는 keep·verify·drop·verify-all만 돼요: {self.extract_step1_tags!r}")
+        if self.extract_verify_prompt not in EXTRACT_VERIFY_PROMPTS:
+            raise ValueError(f"EXTRACT_VERIFY_PROMPT는 v1 또는 v2만 돼요: {self.extract_verify_prompt!r}")
         if not self.extract_workspaces:
             object.__setattr__(self, "extract_workspaces", (self.workspace,))
         for ws in self.extract_workspaces:
@@ -209,5 +238,9 @@ class Settings:
             extract_fallback=(env.get("EXTRACT_FALLBACK") or "none").strip().lower(),
             extract_cloud_daily_cap=int(env.get("EXTRACT_CLOUD_DAILY_CAP") or DEFAULT_EXTRACT_CLOUD_DAILY_CAP),
             extract_cloud_timeout_s=float(env.get("EXTRACT_CLOUD_TIMEOUT_S") or DEFAULT_EXTRACT_CLOUD_TIMEOUT_S),
+            extract_steps=(env.get("EXTRACT_STEPS") or DEFAULT_EXTRACT_STEPS).strip().lower(),
+            extract_tag_prompt=(env.get("EXTRACT_TAG_PROMPT") or DEFAULT_EXTRACT_TAG_PROMPT).strip().lower(),
+            extract_step1_tags=(env.get("EXTRACT_STEP1_TAGS") or DEFAULT_EXTRACT_STEP1_TAGS).strip().lower(),
+            extract_verify_prompt=(env.get("EXTRACT_VERIFY_PROMPT") or DEFAULT_EXTRACT_VERIFY_PROMPT).strip().lower(),
             extract_workspaces=_parse_origins(env.get("EXTRACT_WORKSPACES")),
         )

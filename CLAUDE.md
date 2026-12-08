@@ -56,6 +56,7 @@ npm run eval -- --precomputed     # 그래프 벡터를 동봉 파일에서 꺼�
 npm run eval -- --set tools/eval-expand-maplestory.json  # 그 파일 문장만 채점(가드 대상 아님). 확장 노드마다 다른 분야 문장 하나, 노드가 실제로 쓰이는지 보는 셋(T-191)
 node tools/scale-bench.mjs        # 합성 1,000노드 그래프(.tmp/scale에만)로 첫 로드·호버·vecCache·여유를 실제 크롬에서 측정(T-193, 30분 안팎)
 npm run check:corrections -- <내보낸.json>  # 운영자용 교정 내보내기를 평가셋·검증셋·가드와 대조(베낀 예문 후보를 거름). 반영 절차는 /approve-corrections
+npm run draft:community -- <주소> [<주소2>]  # 커뮤니티 사실 후보 틀(출처 정책 판정, 받지 않는 사이트 거절, 페이지는 안 가져옴). --interest restaurant (T-214, ADR 0016)
 npm run node-pipeline:index|draft|check|gate|apply|accept-alt -- --interest <id>  # 반자동 노드 파이프라인(T-194·T-195): 공식 페이지 색인 → 절 단위 LLM 후보(캐시·--max-calls) → 자동 검사 시트 → 회귀 관문(대체 → 실제 확장, 대안 정답 후보 표) → 패치. 원문 저장 안 함, 실제 그래프는 --write-real + 관문 browser만. tools/node-pipeline/README.md
 ```
 
@@ -79,6 +80,7 @@ extension/                   크롬에 로드되는 폴더. 빌드 결과(offscr
   lib/grounding.js           근거 검사: usedFact가 고른 노드 facts와 맞는지 + 비유 숫자가 facts·라벨·원문에 있는지 (T-123)
   lib/judges.js              판정기 레지스트리(gemini-choice, jev 자리): 선택지·확률로만 답함. 평가 도구 전용, 호버 경로 미연결 (T-120, ADR 0014)
   lib/feedback.js            말풍선 피드백 층: 문장별 👎 제외·고른 개념 고정, 500건, 캐시 지문 (ADR 0010). `feedbackForGraph`로 지금 그래프에 없는 노드(다른 관심사) 기록은 빼고 쓴다 (T-302)
+  lib/verify-history.js      교정 진단 회귀 확인(`tryFix`·`verifyHistory`): 고정·내 태그 예문을 사본에 적용하고 과거 피드백 문장 벡터로 전·후 1위 비교, 말풍선 경고 한 줄 (T-221)
   lib/corrections.js         교정 → 예문 후보(가림·금칙어·중복·길이), 내 태그 examples 반영(로그인만, 태그당 5개), 운영자 내보내기 JSON (T-131)
   lib/embed-each.js          임베딩은 항상 한 문장씩 (q8 묶음 차이, ADR 0011)
   lib/site-filter.js         제외 사이트 판정·`frameHosts`(최상위 호스트)·background 이중 방어. 클래식 스크립트(`globalThis.AnalogySiteFilter`) — 콘텐츠·background·팝업·설정이 같이 씀 (T-107·T-111)
@@ -102,9 +104,10 @@ extension/                   크롬에 로드되는 폴더. 빌드 결과(offscr
   data/common/restaurant.json 두 번째 공통 관심사 "식당" 그래프 (노드 66, 엣지 53, T-196·T-207·T-192에서 넓힘, 공통 태그 id만(T-168·T-171), 수치 없음, 중립 테마, `noMatchText`). 팝업·설정 "관심사"(설정 `interest`)로 로그인 없이 고른다. 서버는 메이플만 알아 식당이면 로컬 (T-302)
   data/vectors/<관심사>.json  미리 계산한 공통 그래프 벡터(데이터, 규칙 4). `npm run build:vectors`가 만든다. 직접 고치지 말 것 (T-193)
   data/common/blocklist.json  금칙어 용어 카드(ADR 0007 형식, `승인`만 필터에 씀). 확장·서버가 같이 읽음 (T-114)
+  data/common/source-policy.json 출처 정책 원본(관심사별 공식·커뮤니티 호스트, 사이트 이름 `label`, ADR 0016). 말풍선 "커뮤니티에서 확인한 사실" 줄(`lib/source-policy.js`)·tools·서버 테스트가 같이 읽음 (T-214)
 src/offscreen-src.js         오프스크린 원본 (transformers.js 번들 입력)
 tools/eval.mjs, eval-set.json 검색 품질 평가
-tools/source-policy.json·.mjs 공통 그래프 출처 정책(관심사별 공식·커뮤니티 호스트, 교차 확인, ADR 0016). 확장·서버 그래프 테스트와 노드 파이프라인이 같이 씀
+tools/source-policy.mjs      공통 그래프 출처 정책 판정(교차 확인·노드 검사, ADR 0016). 정책 원본은 `extension/data/common/source-policy.json`(T-214에서 옮김), 확장·서버 그래프 테스트와 노드 파이프라인이 같이 씀
 tools/eval-set-restaurant.json 식당 관심사 평가셋(`npm run eval -- --interest restaurant`, T-302). 식당 홀드아웃 `eval-unseen-restaurant.json`(조정에 안 씀)·식당 가드 `eval-guard-restaurant.json`(T-156)
 tools/eval-gen.mjs           생성 품질 평가(`npm run eval:gen -- --judge`, 다른 모델이 근거·구조·자연스러움 채점)
 tests/unit/                  node:test 단위 테스트 (lib/* 순수 함수)
@@ -124,7 +127,7 @@ scripts/                     build, prepare-e2e
 
 1. **근거 밖 비유 금지.** LLM이 고른 `nodeId`가 후보에 없으면 비유를 숨기는 검증(`lib/pipeline.js` `runAnalogy`, background.js가 부름 — 근거 검사 `lib/grounding.js`도 같은 곳)을 절대 빼지 않는다. 프롬프트의 "근거에 없는 사실을 지어내지 않는다" 규칙도 유지.
 2. **공통 그래프 facts에는 자주 바뀌는 수치를 넣지 않는다**(확률표, 최대 강화 단계, 가격). 게임 패치로 틀려진다. 예외는 날짜와 함께 판본별로 통째 교체되는 공식 패치 노트 원문뿐이다(ADR 0007). 노드 추가는 `/add-common-node` 절차를 따른다.
-   **출처(D-5·D-8, ADR 0016):** 공식·공공 출처가 먼저이고, 정책(`tools/source-policy.json`)에 있는 커뮤니티(메이플 나무위키·인벤, 식당 나무위키·티스토리·브런치)에서 확인한 사실도 쓴다. 사실만 우리 문장으로, 원문은 저장·인덱싱하지 않고 URL만, 커뮤니티 출처가 있으면 `sourceKind: "community"` + 교차 확인(공식 1개 또는 서로 다른 사이트 2곳), 공식과 어긋나면 공식 우선, 커뮤니티는 긁지 않는다(한 쪽씩, robots 준수). 식당은 특정 가게 이름 금지. 판정은 `checkNodeSources`(그래프 테스트·파이프라인 apply).
+   **출처(D-5·D-8, ADR 0016):** 공식·공공 출처가 먼저이고, 정책(`extension/data/common/source-policy.json`)에 있는 커뮤니티(메이플 나무위키·인벤, 식당 나무위키·티스토리·브런치)에서 확인한 사실도 쓴다. 사실만 우리 문장으로, 원문은 저장·인덱싱하지 않고 URL만, 커뮤니티 출처가 있으면 `sourceKind: "community"` + 교차 확인(공식 1개 또는 서로 다른 사이트 2곳), 공식과 어긋나면 공식 우선, 커뮤니티는 긁지 않는다(한 쪽씩, robots 준수). 식당은 특정 가게 이름 금지. 판정은 `checkNodeSources`(그래프 테스트·파이프라인 apply).
 3. **저장소 두 층을 섞지 않는다.** 로그아웃 = 공통만, 로그인 = 공통 + 오버레이. 공통 그래프 파일을 사용자 데이터로 고치지 않는다. 사용자 노드 id는 `u:` 접두어. **예외: 말풍선 피드백 층**(D-7, ADR 0010)은 로그아웃이어도 사용자 크롬 프로필(`chrome.storage.local` `feedback`)에 저장해 그 사용자 결과에만 반영한다. 피드백은 후보 제외·고정만 하고 그래프 파일·새 사실·새 태그를 만들지 않는다.
 4. **원격 코드 금지(MV3·웹스토어 정책).** 스크립트와 wasm은 모두 확장 안에 번들한다. 모델 가중치(데이터)만 원격에서 받는다. CSP는 `script-src 'self' 'wasm-unsafe-eval'`.
 5. **UI 문구는 한국어 존댓말(~요), 짧고 구체적으로.** 코드 주석도 한국어.

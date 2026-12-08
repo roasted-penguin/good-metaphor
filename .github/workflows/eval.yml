@@ -44,6 +44,10 @@ on:
         description: '이어 묻기 평가(T-231): npm run eval:followup -- 뒤에 붙일 인자(예 --provider groq --judge --judge-provider nvidia). 실제 키(GROQ·GEMINI·NVIDIA 비밀값)를 쓰고 무료 한도를 먹는다. 결과는 아티팩트 eval-followup. 비우면 건너뜀(이때 suites는 none 권장)'
         type: string
         default: ''
+      diagnose_args:
+        description: '교정 진단 평가(T-221): npm run eval:diagnose -- 뒤에 붙일 인자(예 --judge --max-calls 60). 진단은 agent.providerOrder 체인, 채점 기본 nvidia(생성 체인에서 빠짐). 실제 키를 쓰고 무료 한도를 먹는다. 결과는 아티팩트 eval-diagnose. 비우면 건너뜀'
+        type: string
+        default: ''
       judge_cache_run:
         description: '정밀 판정 캐시(.tmp/judge-*.json)를 받을 이전 실행 번호(run id). 그 실행의 아티팩트 judge-cache를 내려받는다. 비우면 건너뜀'
         type: string
@@ -70,6 +74,7 @@ jobs:
       EXTRA_ARGS: ${{ inputs.extra_args }}
       GATE_ARGS: ${{ inputs.gate_args }}
       FOLLOWUP_ARGS: ${{ inputs.followup_args }}
+      DIAGNOSE_ARGS: ${{ inputs.diagnose_args }}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
@@ -147,6 +152,23 @@ jobs:
           npm run eval:followup -- $FOLLOWUP_ARGS 2>&1 | tee .tmp/eval-followup.log
           { echo '## 이어 묻기 평가'; echo; echo "인자: \`$FOLLOWUP_ARGS\`"; echo; echo '```'; sed -n '/^결과 저장\|^결과 없음/,$p' .tmp/eval-followup.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
 
+      # 교정 진단 평가(T-221): 실제 확장 검색 + 실제 LLM + 회귀 확인. 비밀값은 이 단계에만, 있음/없음만 찍는다
+      - name: 교정 진단 평가(실제 키)
+        if: inputs.diagnose_args
+        env:
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GROQ_API_KEY: ${{ secrets.GROQ_API_KEY }}
+          NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+        run: |
+          for k in GEMINI_API_KEY GROQ_API_KEY NVIDIA_API_KEY; do
+            if [ -n "${!k}" ]; then echo "$k 있음"; else echo "$k 없음"; fi
+          done
+          mkdir -p .tmp
+          set -o pipefail
+          # shellcheck disable=SC2086
+          npm run eval:diagnose -- $DIAGNOSE_ARGS 2>&1 | tee .tmp/eval-diagnose.log
+          { echo '## 교정 진단 평가'; echo; echo "인자: \`$DIAGNOSE_ARGS\`"; echo; echo '```'; sed -n '/^결과 저장\|^결과 없음/,$p' .tmp/eval-diagnose.log; echo '```'; } >> "$GITHUB_STEP_SUMMARY"
+
       # 모델을 다 받은 프로필만 저장한다(받다 실패한 프로필을 캐시하면 다음 실행이 계속 다시 받는다)
       - name: 모델 캐시 저장 여부
         id: can-save
@@ -181,6 +203,16 @@ jobs:
             .tmp/eval-followup-*.json
           if-no-files-found: ignore
           include-hidden-files: true # .tmp는 숨은 폴더라 v4 기본값이면 빠진다(T-231 첫 실행)
+      - name: 교정 진단 결과 올리기
+        if: always() && inputs.diagnose_args
+        uses: actions/upload-artifact@v4
+        with:
+          name: eval-diagnose
+          path: |
+            .tmp/eval-diagnose.log
+            .tmp/eval-diagnose-*.json
+          if-no-files-found: ignore
+          include-hidden-files: true
       - name: 노드 관문 결과 올리기
         if: always() && inputs.gate_args
         uses: actions/upload-artifact@v4

@@ -1,7 +1,7 @@
 {
   "interest": "restaurant",
   "task": "T-213",
-  "note": "누구나 겪어 본 식당 장면과 그 장면을 설명한 출처 주소(본문 저장 없음, D-5). 출처는 출처 정책(tools/source-policy.json, ADR 0016) 안 주소만, 장면마다 서로 다른 사이트 2곳 이상(사이트 = 정책의 site id). 사용자 결정 D-9(2026-11-23). 다음 뉴스(v.daum.net)는 2026-11-28 robots가 User-agent * Disallow / 라 쓰지 않음. hint = 사람이 이 장면에서 볼 만하다고 적은 태그 구조(초안 프롬프트에 넣음, 자료가 받쳐 줄 때만 씀)",
+  "note": "누구나 겪어 본 식당 장면과 그 장면을 설명한 출처 주소(본문 저장 없음, D-5). 출처는 출처 정책(extension/data/common/source-policy.json, ADR 0016) 안 주소만, 장면마다 서로 다른 사이트 2곳 이상(사이트 = 정책의 site id). 사용자 결정 D-9(2026-11-23). 다음 뉴스(v.daum.net)는 2026-11-28 robots가 User-agent * Disallow / 라 쓰지 않음. hint = 사람이 이 장면에서 볼 만하다고 적은 태그 구조(초안 프롬프트에 넣음, 자료가 받쳐 줄 때만 씀)",
   "scenes": [
     {
       "id": "waiting",

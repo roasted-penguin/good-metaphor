@@ -31,7 +31,7 @@ function tagFor(node, wanted) {
 }
 
 /**
- * 피드백 기록 → 교정. pick 기록만, 같은 문장은 가장 최근 하나만.
+ * 피드백 기록 → 교정. pick 기록만, 같은 문장은 가장 최근 하나만(그것이 pinOnly면 교정 없음).
  * tagId: 기록의 pickedTagId(말풍선이 보낸 고른 개념의 최고 태그)가 그 노드 태그면 그것, 아니면 노드 tags[0].
  * 그래프에 없는 노드(지운 내 노드)는 뺀다. 되돌린 기록은 이미 목록에 없다.
  * @returns {Array<{ sentence, sentenceHash, nodeId, tagId, source: 'pick', ts }>}
@@ -44,6 +44,9 @@ export function collectCorrections(records, graph) {
   }
   const out = [];
   for (const r of latest.values()) {
+    // 고정만(pinOnly, T-234): 교정 진단에서 "고정만"을 고른 기록은 그 문장 고정에만 쓰고 예문·평가 후보로 만들지 않는다.
+    // 같은 문장의 예전 pick보다 나중이면 그것도 가린다(가장 최근 하나만 보므로)
+    if (r.pinOnly === true) continue;
     const node = nodes.get(r.pickedNodeId);
     const tagId = tagFor(node, r.pickedTagId);
     if (!node || !tagId) continue;
