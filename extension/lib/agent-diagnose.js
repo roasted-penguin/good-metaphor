@@ -1,7 +1,7 @@
 // 에이전트 3 "👎 교정 진단"(T-220, ADR 0017). chrome.* 를 쓰지 않는다.
 // 👎 뒤 사용자가 "왜 틀렸는지 살펴볼게요"를 누를 때만 돈다(기본 👎 → 빠른 다시 비유는 그대로, ADR 0010).
 // 검증기가 붙은 Reflexion식 루프: LLM은 원인 진단과 새 비유(다른 후보·다른 각도)만 내고, 검증은 코드가 한다.
-//   검증기 = 👎한 개념 금지 → 규칙 1(후보 ∪ 이번 실행 도구 결과 노드) → 근거 검사(checkGrounding) → 금칙어(applyBlocklist) → 끝맺음(해요체).
+//   검증기 = 👎한 개념 금지 → 규칙 1(후보 ∪ 이번 실행 도구 결과 노드) → 근거 검사(checkGrounding) → 금칙어(applyBlocklist) → 앞머리 문구(analogyPrefix, T-237)·끝맺음(해요체).
 //   지면 실패 이유를 다음 차례 입력으로 넣고(agent.js runAgent verify 훅), 상한에 닿으면 "여기까지 했어요".
 // 도구는 이어 묻기(T-216)의 읽기 전용 셋을 그대로 쓴다. 이 모듈은 아무것도 쓰지 않는다.
 // 쓰기는 사용자가 말풍선 버튼을 눌러야만 background가 한다: 피드백 층 고정(pick, 규칙 3 예외) 또는
@@ -22,6 +22,12 @@ export const DIAGNOSE_NONE_TEXT = '더 맞는 개념을 찾지 못했어요. 억
 export const DIAGNOSE_UNKNOWN_TEXT = '원인을 하나로 짚지 못했어요.';
 export const EXCLUDED_REJECTED_TEXT = '안 맞는다고 한 개념을 다시 골라서 비유를 숨겼어요.';
 export const ENDING_REJECTED_TEXT = '말투가 맞지 않아서 비유를 숨겼어요.';
+export const PREFIX_REJECTED_TEXT = '비유 첫머리가 맞지 않아서 비유를 숨겼어요.';
+// 검증에 진 final을 고칠 호출을 상한 안에 남겨 둔다(T-237 dg10: 검색 반복으로 상한 4에 닿아 끝맺음을 못 고쳤다). 상한은 늘리지 않는다
+export const DIAGNOSE_RESERVE_CALLS = 1;
+
+// 새 비유가 시작해야 할 문구(관심사 analogyPrefix, 없으면 "<관심사>로 치면"). 프롬프트와 검증기가 같이 쓴다(T-237)
+export const diagnosePrefix = graph => graph?.analogyPrefix || `${graph?.domain || ''}로 치면`;
 
 // 원인 → 말풍선 한 줄(고정 문구라 LLM 글이 진단 줄에 섞이지 않는다)
 export const DIAGNOSE_CAUSES = {
@@ -157,7 +163,7 @@ export function diagnoseHints(orig = {}) {
 }
 
 // 프롬프트·되묻기 규칙 판(평가 캐시 키에 넣는다. 프롬프트나 되묻기 규칙을 바꾸면 올린다)
-export const DIAGNOSE_PROMPT_VERSION = 'T-235.1';
+export const DIAGNOSE_PROMPT_VERSION = 'T-237';
 // 숨기지 않고 고칠 기회만 주는 되묻기 횟수 상한(T-234, 이어 묻기 FOLLOWUP_MAX_CORRECTIONS와 같은 생각). 검증 시도 수에는 세지 않는다
 export const DIAGNOSE_MAX_CORRECTIONS = 1;
 
@@ -176,7 +182,7 @@ function diagnoseStepNote(excludedIds = []) {
 // T-234: 이어 묻기(T-222·T-224)의 "답 전에 facts 읽기"·usedFact 글자 그대로·"맞는 개념 없음" 기준과 예시를 옮겼다.
 // 이유 칩은 단서 목록에서 빼 따로 보이고, 증거로 확인하라고 적는다(칩과 다른 원인을 골라도 된다). 예시는 관심사와 상관없는 구조
 export function buildDiagnosePrompt({ domain, analogyPrefix, payload = {}, orig = {}, rerun = null, excluded = [], candidates = [], hints = [], maxSteps = DIAGNOSE_MAX_STEPS }) {
-  const prefix = analogyPrefix || `${domain}로 치면`;
+  const prefix = diagnosePrefix({ domain, analogyPrefix });
   const system = [
     `너는 사용자가 👎한 "${domain}" 비유가 왜 틀렸는지 진단하고, 다른 개념이나 다른 각도로 더 나은 비유를 다시 만드는 도우미다.`,
     '매 차례 JSON 객체 하나만 글자로 출력한다. 함수 호출 기능은 쓰지 않는다. 설명·코드블록 없이 둘 중 하나다.',
@@ -265,7 +271,15 @@ export function verifyDiagnosis({ final, graph, allowed, excluded = new Set(), s
   }
   if (f.blocked) return fail('blocked', '쓰면 안 되는 표현이 섞였어요. 다른 말로 다시 쓴다.', f.rejected, { blocked: f.blocked });
   if (f.rejected) return fail('format', '답을 읽지 못했어요. 정한 형식으로 다시 쓴다.', f.rejected);
-  if (endingIssues({ analogy: answer }).length) return fail('ending', 'answer의 모든 문장을 해요체(~요)로 끝낸다. ~습니다·~다로 끝내지 않는다.', ENDING_REJECTED_TEXT);
+  // 말투(T-237): 앞머리 문구와 끝맺음은 함께 알려 고칠 차례 한 번에 둘 다 고치게 한다
+  const prefix = diagnosePrefix(graph);
+  const style = [], notes = [];
+  if (!squash(answer).startsWith(squash(prefix))) { style.push('prefix'); notes.push(`answer는 "${prefix}"로 시작한다. 비슷한 줄임말이나 다른 문구로 시작하지 않는다.`); }
+  if (endingIssues({ analogy: answer }).length) {
+    style.push('ending');
+    notes.push('answer의 모든 문장을 해요체(~요)로 끝낸다. ~습니다·~니다·~다로 끝내지 않는다. facts 문장의 끝맺음(~니다·~다)을 따라 쓰지 말고 "커집니다" → "커져요", "같습니다" → "같아요"처럼 바꾼다. usedFact는 글자 그대로 둔다.');
+  }
+  if (style.length) return fail(style.join(','), notes.join(' '), style[0] === 'prefix' ? PREFIX_REJECTED_TEXT : ENDING_REJECTED_TEXT);
   return { ok: true, value: { diagnosis, analogy: f.answer, evidence: f.evidence, grounding: f.grounding } };
 }
 
@@ -316,7 +330,7 @@ export async function runDiagnose({ graph, payload, orig = {}, rerun = null, dow
     for (const id of p.read) { factsRead.add(id); seen.add(id); }
     return { ok: false, soft: true, reason: p.reasons.join(','), feedback: p.feedback, diagnosis: v.diagnosis };
   };
-  const run = await runAgent({ system, user, tools, ask, maxSteps, maxCalls, budget, verify, maxVerifies });
+  const run = await runAgent({ system, user, tools, ask, maxSteps, maxCalls, budget, verify, maxVerifies, reserveCalls: DIAGNOSE_RESERVE_CALLS });
   const found = [...seen].map(id => inGraph(id)?.label).filter(Boolean);
   const debug = { trace: run.trace, calls: run.calls, steps: run.steps, stop: run.stop, hints: hints.map(h => h.cause), corrections, promptVersion: DIAGNOSE_PROMPT_VERSION };
   if (run.lastFinal) debug.chip = chipCheck(run.lastFinal, orig.reason);
