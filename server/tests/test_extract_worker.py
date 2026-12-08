@@ -223,9 +223,13 @@ class Inserted:
         return [c[0] for c in self.calls]
 
 
-def make_worker(settings: Settings, url: str, insert: Inserted, workspaces=(COMMON_WS,), **kw) -> ew.ExtractWorker:
+def make_worker(settings: Settings, url: str, insert: Inserted, workspaces=(COMMON_WS,), steps: str = "one",
+                **kw) -> ew.ExtractWorker:
+    """큐 동작 테스트용 워커. 호출 수를 세는 테스트가 많아 기본은 한 번 추출(steps="one"),
+    2단계(운영 기본, T-233)는 steps="two"로 따로 시험한다."""
     graph = load_common_graph(COMMON_GRAPH)
-    return ew.ExtractWorker(settings, list(workspaces), extractor=ew.make_ollama_extractor(url, "gemma4:12b", graph),
+    return ew.ExtractWorker(settings, list(workspaces),
+                            extractor=ew.make_ollama_extractor(url, "gemma4:12b", graph, steps=steps),
                             insert=insert, ollama_url=url, **kw)
 
 
@@ -1204,3 +1208,121 @@ def test_cli_enqueue_empty_file_fails(tmp_path, capsys, monkeypatch):
     assert ew.main(["--enqueue", str(f)]) != 0
     assert "빈 문서는 넣을 수 없어요" in capsys.readouterr().out
     assert not (tmp_path / "rag" / USER_WS / ew.QUEUE_FILE).exists()
+
+
+# ── 2단계 추출(운영 기본, T-233) ────────────────────────
+
+
+def _tag_calls(fake: FakeOllama) -> list[dict]:
+    return [c for c in fake.chat_calls if c["messages"][0]["content"].startswith(TAG_LINK_MARK)]
+
+
+def test_extract_steps_setting_defaults_to_two_and_validates(tmp_path):
+    assert make_settings(tmp_path).extract_steps == "two"
+    assert make_settings(tmp_path, EXTRACT_STEPS=" One ").extract_steps == "one"
+    with pytest.raises(ValueError, match="EXTRACT_STEPS"):
+        make_settings(tmp_path, EXTRACT_STEPS="three")
+    with pytest.raises(ValueError):
+        ew.make_ollama_extractor("http://127.0.0.1:1", "gemma4:12b", load_common_graph(COMMON_GRAPH), steps="3")
+
+
+def test_default_worker_runs_two_step_and_adds_selected_tag_links(tmp_path, ollama):
+    """build_default_worker(설정 기본 two): 1단계 뒤 게임시스템마다 태그 연결 호출, 확신·근거·통제 어휘로 고른 것만 더함."""
+    s = make_settings(tmp_path, EXTRACT_OLLAMA_URL=ollama.url)
+    text = "스타포스 강화는 메소를 내고 확률로 별을 붙인다. 실패하면 장비가 파괴될 수 있다."
+    ew.enqueue(s, COMMON_WS, "doc-a", text)
+    # 1단계는 태그를 잇지 않는다 → 연결은 2단계에서만
+    ollama.extraction = {
+        "entities": [{"name": "스타포스 강화", "type": "게임시스템", "description": "장비 강화 시스템이다."},
+                     {"name": "메소", "type": "재화", "description": "화폐다."}],
+        "relationships": [{"source": "스타포스 강화", "target": "메소", "keywords": "비용", "description": "메소를 낸다."}],
+    }
+    summary = asyncio.run(ew.build_default_worker(s, [COMMON_WS]).run_window(IN_WINDOW))
+    assert summary["done"] == 1 and statuses(s) == ["done"]
+    tags = _tag_calls(ollama)
+    assert len(tags) == 1  # 게임시스템 하나만 묻는다(재화는 안 물음)
+    assert "[개념] 스타포스 강화 (게임시스템)" in tags[0]["messages"][1]["content"]
+    assert text in tags[0]["messages"][1]["content"]
+    (res,) = list((tmp_path / "rag" / COMMON_WS / ew.RESULTS_DIR).glob("*.json"))
+    out = json.loads(res.read_text(encoding="utf-8"))
+    names = [e["name"] for e in out["entities"]]
+    # 확률형 강화(0.9, 근거가 원문)만 더해지고, 낮은 확신(단계별 비용 증가 0.4)·목록 밖 라벨은 버린다
+    assert names == ["스타포스 강화", "메소", "확률형 강화"]
+    link = [r for r in out["relationships"] if r["target"] == "확률형 강화"]
+    assert len(link) == 1 and link[0]["source"] == "스타포스 강화" and link[0]["description"] == text[:12]
+
+
+def test_extract_steps_one_skips_tag_link_calls(tmp_path, ollama):
+    s = make_settings(tmp_path, EXTRACT_OLLAMA_URL=ollama.url, EXTRACT_STEPS="one")
+    enqueue_n(s, COMMON_WS, 2)
+    summary = asyncio.run(ew.build_default_worker(s, [COMMON_WS]).run_window(IN_WINDOW))
+    assert summary["done"] == 2 and len(ollama.chat_calls) == 2 and not _tag_calls(ollama)
+
+
+def test_two_step_does_not_duplicate_existing_tag_entity_or_link(tmp_path, ollama):
+    """기본 가짜 1단계가 이미 스타포스 강화 → 확률형 강화를 이었으면 2단계 같은 답은 겹쳐 넣지 않는다."""
+    s = make_settings(tmp_path)
+    enqueue_n(s, COMMON_WS, 1)
+    ins = Inserted()
+    asyncio.run(make_worker(s, ollama.url, ins, steps="two").run_window(IN_WINDOW))
+    assert len(_tag_calls(ollama)) == 1
+    _, ents, rels = ins.calls[0]
+    assert [e["name"] for e in ents] == ["스타포스 강화", "확률형 강화"]
+    assert [(r["source"], r["target"]) for r in rels] == [("스타포스 강화", "확률형 강화")]
+
+
+def test_two_step_drops_example_copies_before_asking(tmp_path, ollama):
+    """원문에 없는 프롬프트 예시 개념(결정석)은 버리고 2단계로 묻지도 않는다."""
+    s = make_settings(tmp_path)
+    ew.enqueue(s, COMMON_WS, "doc-a", "몬스터파크는 하루 입장 횟수가 정해진 사냥터다.")
+    ollama.extraction = {
+        "entities": [{"name": "몬스터파크", "type": "게임시스템", "description": "하루 입장 횟수가 정해진 사냥터다."},
+                     {"name": "결정석", "type": "게임시스템", "description": "보스 보상이다."}],
+        "relationships": [{"source": "결정석", "target": "몬스터파크", "keywords": "x", "description": "버려질 관계."}],
+    }
+    ins = Inserted()
+    asyncio.run(make_worker(s, ollama.url, ins, steps="two").run_window(IN_WINDOW))
+    asked = [c["messages"][1]["content"].split("[개념] ", 1)[1].split(" (", 1)[0] for c in _tag_calls(ollama)]
+    assert asked == ["몬스터파크"]
+    _, ents, rels = ins.calls[0]
+    assert "결정석" not in [e["name"] for e in ents]
+    assert all("결정석" not in (r["source"], r["target"]) for r in rels)
+
+
+def test_two_step_bad_tag_reply_skips_concept_but_chunk_is_done(tmp_path, ollama):
+    s = make_settings(tmp_path)
+    enqueue_n(s, COMMON_WS, 1)
+    ollama.extraction = {"entities": [{"name": "스타포스 강화", "type": "게임시스템", "description": "강화."}],
+                         "relationships": []}
+    ollama.tag_content = lambda text, concept: "모르겠어요"
+    ins = Inserted()
+    summary = asyncio.run(make_worker(s, ollama.url, ins, steps="two").run_window(IN_WINDOW))
+    assert summary["done"] == 1 and statuses(s) == ["done"]
+    _, ents, rels = ins.calls[0]
+    assert [e["name"] for e in ents] == ["스타포스 강화"] and rels == []
+
+
+def test_two_step_mac_off_during_tag_call_fails_chunk_and_stops(tmp_path, ollama):
+    """2단계 호출 중 맥이 꺼지면 1단계와 같이 청크 실패 + 창 멈춤(삽입 없음, 다음 창에 처음부터)."""
+    s = make_settings(tmp_path)
+    enqueue_n(s, COMMON_WS, 2)
+    ollama.die_on_call = 2  # 첫 청크의 2단계 호출
+    ins = Inserted()
+    summary = asyncio.run(make_worker(s, ollama.url, ins, steps="two").run_window(IN_WINDOW))
+    q = ew.load_queue(s, COMMON_WS)
+    assert summary["stopped"] == "연결 끊김" and ins.calls == []
+    assert [c["status"] for c in q] == ["failed", "pending"] and q[0]["attempts"] == 1
+
+
+def test_two_step_works_without_json_mode(tmp_path, ollama):
+    """MLX 러너(JSON 모드 없음, 501)에서도 두 단계 모두 format 없이 다시 보내 끝까지 간다."""
+    s = make_settings(tmp_path)
+    enqueue_n(s, COMMON_WS, 1)
+    ollama.no_structured_output = True
+    ollama.extraction = {"entities": [{"name": "스타포스 강화", "type": "게임시스템", "description": "강화."}],
+                         "relationships": []}
+    ins = Inserted()
+    summary = asyncio.run(make_worker(s, ollama.url, ins, steps="two").run_window(IN_WINDOW))
+    assert summary["done"] == 1
+    _, ents, rels = ins.calls[0]
+    assert [r["target"] for r in rels] == ["확률형 강화"]
