@@ -391,3 +391,15 @@ test('followupProblems: 한글에 붙은 영어 낱말이면 되묻기, 원문·
   assert.equal(followupProblems({ ...base, sentence: 'ETF는 여러 종목을 묶는다.', final: f('ETF는 스타포스와 같아요.') }), null, '원문에 있는 영어');
   assert.equal(followupProblems({ ...base, final: f('a/b 테스트처럼 같아요.') }), null, '한 글자 영어는 보지 않음');
 });
+
+test('makeFollowupTools(T-237): 검색으로 이미 facts를 받은 개념을 get_node_facts로 다시 읽으면 "이미 읽은" 안내를 붙인다', async () => {
+  const seen = new Set(), factsRead = new Set();
+  const tools = makeFollowupTools({ graph: GRAPH, searchGraph: async () => [{ id: 'cube', label: CUBE.label, score: 0.5 }], seen, factsRead });
+  const first = await tools.get_node_facts.run({ nodeId: 'starforce' });
+  assert.equal(first.note, undefined, '처음 읽으면 안내 없음');
+  await tools.search_graph.run({ text: '다시 굴리기', exclude: [] });
+  const again = await tools.get_node_facts.run({ nodeId: 'cube' });
+  assert.deepEqual(again.facts, CUBE.facts, 'facts는 그대로 준다');
+  assert.match(again.note, /이미 읽은/);
+  assert.match(again.note, /final/);
+});
