@@ -300,7 +300,7 @@ def test_drop_step1_tag_relations_keeps_listed_and_other_relations(vocab):
 def test_tag_verify_prompt_v2_adds_gate_and_part_subject_rules(graph):
     assert TAG_VERIFY_VARIANTS == ("v1", "v2")
     v1, v2 = tag_verify_system_prompt(graph, "v1"), tag_verify_system_prompt(graph, "v2")
-    assert v1 == tag_verify_system_prompt(graph) and v2.startswith(TAG_VERIFY_MARK)
+    assert v2 == tag_verify_system_prompt(graph) and v2.startswith(TAG_VERIFY_MARK)  # 운영 기본 v2(T-238)
     assert "단계적 해금에 맞는다" in v2 and "단계적 해금에 맞는다" not in v1
     assert "[개념]의 일부" in v2 and "[개념]의 일부" not in v1 and "진행 기간" in v2
     with pytest.raises(ValueError):

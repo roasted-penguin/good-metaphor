@@ -37,11 +37,13 @@ Ollama 설정·launchd는 건드리지 않는다. 모델을 바꿀 때만 keep_a
 tests/fixtures/ab_extract_tag_labels.json(범위 안 연결 90개 판정)과 대조한 맞음 비율이고, 판정 없는 연결은 미판정으로 센다.
     .venv/bin/python -m tools.ab_extract --models gemma4:12b --think off --steps two --tag-prompt v2 --reuse-step1 --until 06:40
 
-1단계 태그 관계(T-238): `--step1-tags verify`면 1단계가 직접 만든 게임 개념 → 추상구조 관계마다 확인 호출
+1단계 태그 관계(T-238, 운영 기본 verify-all + 확인 프롬프트 v2, 명령줄 기본도 같음): `--step1-tags verify`면 1단계가 직접 만든 게임 개념 → 추상구조 관계마다 확인 호출
 (app.extract.tag_verify_system_prompt)을 한 번 더 하고, ok·확신·근거 구절·subject가 맞는 관계만 남긴다. `drop`이면 1단계
 태그 관계를 모두 버리고 2단계 연결만 쓴다(모델 호출 없음). 조합 키에 " s1=verify"·" s1=drop"이 붙는다. `--reuse-step1`이면
 같은 모델·프롬프트·2단계 판본의 keep 줄(1단계·2단계 원본)을 그대로 다시 쓰고 확인 호출만 새로 한다.
     .venv/bin/python -m tools.ab_extract --models gemma4:12b --think off --steps two --tag-prompt v2 --step1-tags verify --reuse-step1
+`verify-all`이면 2단계 v2가 고른 연결도 같은 확인을 거친다(verify 줄이 있으면 1단계 확인을 다시 씀). `--verify-prompt v1|v2`는
+확인 프롬프트 판본이고 v1이 아니면 조합 키에 " vp=v2"가 붙는다.
 `--fixture`로 다른 청크 고정본(예: tests/fixtures/ab_extract_chunks_holdout.json, 규칙 고를 때 안 본 청크)을 쓴다.
 """
 from __future__ import annotations
@@ -447,7 +449,7 @@ def should_abort(err: BaseException) -> bool:
 
 
 def combo_key(model: str, think: bool, prompt: str = DEFAULT_PROMPT, steps: str = "one",
-              tag_prompt: str = "v1", step1_tags: str = "keep", verify_prompt: str = DEFAULT_TAG_VERIFY) -> str:
+              tag_prompt: str = "v1", step1_tags: str = "keep", verify_prompt: str = "v1") -> str:
     """조합 키. v1(기본) 프롬프트·한 단계는 T-413·T-185 결과 줄과 같은 키를 쓰려고 접미사를 붙이지 않는다.
     2단계 프롬프트가 v1이 아니면(T-236, 운영 기본 v2여도) " tag=v2"가 붙는다(한 단계에는 2단계 프롬프트가 없어 붙이지 않음)."""
     key = f"{model} think={'on' if think else 'off'}"
@@ -461,8 +463,8 @@ def combo_key(model: str, think: bool, prompt: str = DEFAULT_PROMPT, steps: str 
     if step1_tags == "keep":  # T-238, keep(T-236까지)은 접미사 없음
         return key
     key += f" s1={step1_tags}"
-    # 확인 프롬프트 판본은 확인 호출이 있을 때만, v1이 아니면 붙인다
-    return key if verify_prompt == DEFAULT_TAG_VERIFY or step1_tags == "drop" else f"{key} vp={verify_prompt}"
+    # 확인 프롬프트 판본은 확인 호출이 있을 때만, v1이 아니면 붙인다(운영 기본 v2여도, 처음 실측 줄 키를 그대로 두려고)
+    return key if verify_prompt == "v1" or step1_tags == "drop" else f"{key} vp={verify_prompt}"
 
 
 def apply_steps(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], graph: Mapping[str, Any],
@@ -799,7 +801,7 @@ def _load_rows(path: Path) -> list[dict]:
 def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: Path, base: str = OLLAMA,
            early_stop: bool = True, prompts: Iterable[str] = (DEFAULT_PROMPT,),
            deadline: datetime | None = None, steps: Iterable[str] = ("one",),
-           tag_prompt: str = DEFAULT_TAG_PROMPT, reuse_step1: bool = False, step1_tags: str = DEFAULT_STEP1_TAGS,
+           tag_prompt: str = DEFAULT_TAG_PROMPT, reuse_step1: bool = False, step1_tags: str = "keep",
            fixture: Path = FIXTURE, verify_prompt: str = DEFAULT_TAG_VERIFY) -> None:
     """조합마다 청크를 차례로. early_stop이면 파싱 실패가 허용 수를 넘는 순간 그 조합을 멈춘다(관문 탈락 확정).
     느린 맥에서 청크마다 600초 타임아웃을 다 기다리지 않으려고 둔다(T-413).
@@ -809,7 +811,7 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
 
     tag_prompt는 2단계 프롬프트 판본(T-236). reuse_step1이면 2단계 조합에서 같은 모델·thinking·1단계 프롬프트의
     v1 2단계 줄(1단계 성공)이 있는 청크는 그 1단계 원본을 다시 쓴다(없으면 1단계부터).
-    step1_tags(T-238)가 keep이 아니면 2단계 조합에만 쓴다. reuse_step1이면 같은 2단계 판본의 keep 줄을 통째로 다시 쓰고
+    step1_tags(T-238, 함수 기본 keep, 명령줄 기본은 운영 기본 verify-all)가 keep이 아니면 2단계 조합에만 쓴다. reuse_step1이면 같은 2단계 판본의 keep 줄을 통째로 다시 쓰고
     (verify면 확인 호출만 새로), 없으면 두 단계부터 부른다."""
     from app.config import Settings
 

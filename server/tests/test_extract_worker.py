@@ -1412,7 +1412,7 @@ def test_extract_step1_tags_setting_default_and_validates(tmp_path):
     from app.extract import DEFAULT_STEP1_TAGS, STEP1_TAG_MODES
 
     assert EXTRACT_STEP1_TAG_MODES == STEP1_TAG_MODES and DEFAULT_EXTRACT_STEP1_TAGS == DEFAULT_STEP1_TAGS
-    assert make_settings(tmp_path).extract_step1_tags == DEFAULT_STEP1_TAGS
+    assert make_settings(tmp_path).extract_step1_tags == DEFAULT_STEP1_TAGS == "verify-all"  # 운영 기본(T-238)
     assert make_settings(tmp_path, EXTRACT_STEP1_TAGS=" Verify ").extract_step1_tags == "verify"
     with pytest.raises(ValueError, match="EXTRACT_STEP1_TAGS"):
         make_settings(tmp_path, EXTRACT_STEP1_TAGS="all")
@@ -1504,3 +1504,29 @@ def test_worker_step1_tags_verify_all_also_checks_step2_links(tmp_path, ollama):
     (res,) = list((tmp_path / "rag" / COMMON_WS / ew.RESULTS_DIR).glob("*.json"))
     rels = json.loads(res.read_text(encoding="utf-8"))["relationships"]
     assert [(r["source"], r["target"]) for r in rels] == [("스타포스 강화", "확률형 강화")]
+
+
+def test_extract_verify_prompt_setting_defaults_to_v2_and_validates(tmp_path):
+    from app.config import DEFAULT_EXTRACT_VERIFY_PROMPT, EXTRACT_VERIFY_PROMPTS
+    from app.extract import DEFAULT_TAG_VERIFY, TAG_VERIFY_VARIANTS
+
+    assert EXTRACT_VERIFY_PROMPTS == TAG_VERIFY_VARIANTS and DEFAULT_EXTRACT_VERIFY_PROMPT == DEFAULT_TAG_VERIFY == "v2"
+    assert make_settings(tmp_path).extract_verify_prompt == "v2"
+    assert make_settings(tmp_path, EXTRACT_VERIFY_PROMPT=" V1 ").extract_verify_prompt == "v1"
+    with pytest.raises(ValueError, match="EXTRACT_VERIFY_PROMPT"):
+        make_settings(tmp_path, EXTRACT_VERIFY_PROMPT="v3")
+
+
+def test_default_worker_verifies_with_v2_prompt_and_v1_switch(tmp_path, ollama):
+    """기본 워커(verify-all, 확인 v2): 2단계 연결도 확인 호출. EXTRACT_VERIFY_PROMPT=v1이면 처음 판 system."""
+    text = "스타포스 강화는 메소를 내고 확률로 별을 붙인다."
+    ollama.extraction = {"entities": [{"name": "스타포스 강화", "type": "게임시스템"}], "relationships": []}
+    for sub, env, rule in (("a", {}, True), ("b", {"EXTRACT_VERIFY_PROMPT": "v1"}, False)):
+        s = make_settings(tmp_path / sub, EXTRACT_OLLAMA_URL=ollama.url, **env)
+        ew.enqueue(s, COMMON_WS, "doc-a", text)
+        n = len(_verify_calls(ollama))
+        asyncio.run(ew.build_default_worker(s, [COMMON_WS]).run_window(IN_WINDOW))
+        calls = _verify_calls(ollama)[n:]
+        assert len(calls) == 1 and ("[개념]의 일부" in calls[0]["messages"][0]["content"]) is rule
+        (res,) = list((tmp_path / sub / "rag" / COMMON_WS / ew.RESULTS_DIR).glob("*.json"))
+        assert [r["target"] for r in json.loads(res.read_text(encoding="utf-8"))["relationships"]] == ["확률형 강화"]

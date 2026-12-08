@@ -650,12 +650,13 @@ def test_run_ab_step1_tags_verify_reuses_keep_rows_and_drop_needs_no_model(tmp_p
         assert len(new) == 1 + 2 and len(verify) == 2  # 데움 1 + 청크마다 확인 1(1·2단계 다시 안 부름)
         assert "[개념] 레벨\n[구조] 단계적 해금" in verify[0]["messages"][1]["content"]
         rows = {r["combo"]: r for r in ab._load_rows(tmp_path / "rows.jsonl")}
-        v = rows["m think=off steps=two tag=v2 s1=verify"]
+        v = rows["m think=off steps=two tag=v2 s1=verify vp=v2"]
         assert v["step1Tags"] == "verify" and v["tagPrompt"] == "v2" and len(v["step1Verify"]) == 1
+        assert v["verifyPrompt"] == "v2" and "[개념]의 일부" in verify[0]["messages"][0]["content"]  # 기본 확인 판본 v2
         assert rows["m think=off steps=two tag=v2 s1=drop"]["step1Tags"] == "drop"
         _, summaries, _ = ab.report(tmp_path, 2)
         # 가짜 확인 답의 근거(앞 12자)가 원문에 있고 subject = 개념 → verify는 keep과 같고, drop은 연결 없음
-        assert summaries["m think=off steps=two tag=v2 s1=verify"]["linkedSystems"] == 2
+        assert summaries["m think=off steps=two tag=v2 s1=verify vp=v2"]["linkedSystems"] == 2
         assert summaries["m think=off steps=two tag=v2"]["linkedSystems"] == 2
         assert summaries["m think=off steps=two tag=v2 s1=drop"]["linkedSystems"] == 0
         assert text0  # 고정본 첫 청크를 썼다
@@ -713,9 +714,9 @@ def test_run_ab_verify_all_reuses_verify_rows(tmp_path):
         new = fake.chat_calls[n:]
         assert len(new) == 1  # 데움만(1단계 확인 재사용, 2단계 짝은 이미 확인됨)
         rows = {r["combo"]: r for r in ab._load_rows(tmp_path / "rows.jsonl")}
-        v = rows["m think=off steps=two tag=v2 s1=verify-all"]
+        v = rows["m think=off steps=two tag=v2 s1=verify-all vp=v2"]
         assert v["step1Tags"] == "verify-all" and len(v["step1Verify"]) == 1 and v["step2Verify"] == []
         _, summaries, _ = ab.report(tmp_path, 2)
-        assert summaries["m think=off steps=two tag=v2 s1=verify-all"]["linkedSystems"] == 2
+        assert summaries["m think=off steps=two tag=v2 s1=verify-all vp=v2"]["linkedSystems"] == 2
     finally:
         fake.stop()

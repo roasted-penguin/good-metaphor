@@ -48,7 +48,7 @@ import httpx
 from app import seedmeta
 from app.config import DEFAULT_EXTRACT_STEPS, EXTRACT_STEPS, Settings
 from app.extract import (
-    DEFAULT_PROMPT, DEFAULT_STEP1_TAGS, DEFAULT_TAG_PROMPT, STEP1_TAG_MODES, TAG_LINK_THRESHOLD, build_extraction_config,
+    DEFAULT_PROMPT, DEFAULT_STEP1_TAGS, DEFAULT_TAG_PROMPT, DEFAULT_TAG_VERIFY, STEP1_TAG_MODES, TAG_LINK_THRESHOLD, build_extraction_config,
     concept_names, drop_step1_tag_relations, filter_example_copies, filter_extraction, merge_tag_links, parse_tag_links,
     parse_tag_verify, select_tag_links, step1_tag_relations, tag_link_additions, tag_link_system_prompt, tag_link_targets,
     tag_link_user, tag_verified, tag_verify_system_prompt, tag_verify_user,
@@ -610,7 +610,7 @@ def make_ollama_chat(ollama_url: str, model: str, system: str, think: bool = Fal
 def make_ollama_extractor(ollama_url: str, model: str, graph: Mapping[str, Any], think: bool = False,
                           timeout: float = EXTRACT_TIMEOUT_S, steps: str = DEFAULT_EXTRACT_STEPS,
                           threshold: float = TAG_LINK_THRESHOLD, tag_prompt: str = DEFAULT_TAG_PROMPT,
-                          step1_tags: str = DEFAULT_STEP1_TAGS) -> Extractor:
+                          step1_tags: str = DEFAULT_STEP1_TAGS, verify_prompt: str = DEFAULT_TAG_VERIFY) -> Extractor:
     """맥 Ollama `/api/chat`(JSON 모드, 스트리밍 끔)으로 청크 하나를 추출하는 함수.
 
     steps="two"(기본, T-233): 1단계 추출 → 예시 베낌 거름(filter_example_copies) → 게임시스템 개념마다
@@ -621,7 +621,8 @@ def make_ollama_extractor(ollama_url: str, model: str, graph: Mapping[str, Any],
     tag_prompt="v2"(T-236, 기본)면 2단계 답의 subject가 물은 개념 이름·별칭과 맞을 때만 쓴다. "v1"이면 T-233 그대로.
     step1_tags(T-238, 2단계일 때만): keep = 1단계가 만든 게임 개념 → 추상구조 관계 그대로, verify = 관계마다 확인 호출
     (tag_verify_system_prompt)로 ok·확신·근거 구절·subject가 맞는 것만 남김(확인 응답이 JSON이 아니면 버림),
-    drop = 1단계 태그 관계를 모두 버리고 2단계 연결만, verify-all = verify + 2단계가 고른 연결도 같은 확인."""
+    drop = 1단계 태그 관계를 모두 버리고 2단계 연결만, verify-all(기본) = verify + 2단계가 고른 연결도 같은 확인.
+    verify_prompt는 확인 호출 프롬프트 판본(tag_verify_system_prompt, 기본 v2)."""
     if steps not in EXTRACT_STEPS:
         raise ValueError(f"steps는 {', '.join(EXTRACT_STEPS)} 중 하나여야 해요: {steps!r}")
     if step1_tags not in STEP1_TAG_MODES:
@@ -635,7 +636,7 @@ def make_ollama_extractor(ollama_url: str, model: str, graph: Mapping[str, Any],
         return extract_one
 
     tag_chat = make_ollama_chat(ollama_url, model, tag_link_system_prompt(graph, tag_prompt), think, timeout)
-    verify_chat = (make_ollama_chat(ollama_url, model, tag_verify_system_prompt(graph), think, timeout)
+    verify_chat = (make_ollama_chat(ollama_url, model, tag_verify_system_prompt(graph, verify_prompt), think, timeout)
                    if step1_tags in ("verify", "verify-all") else None)
     vocabulary = build_extraction_config(graph)["vocabulary"]
 
@@ -1000,7 +1001,8 @@ def build_default_worker(settings: Settings, workspaces: Iterable[str] | None = 
         settings, list(settings.extract_workspaces if workspaces is None else workspaces),
         extractor=make_ollama_extractor(settings.extract_ollama_url, settings.extract_model, graph,
                                         steps=settings.extract_steps, tag_prompt=settings.extract_tag_prompt,
-                                        step1_tags=settings.extract_step1_tags),
+                                        step1_tags=settings.extract_step1_tags,
+                                        verify_prompt=settings.extract_verify_prompt),
         insert=make_result_writer(settings),
         cloud_extractor=_default_cloud(settings, graph),
         vocabulary=build_extraction_config(graph)["vocabulary"],

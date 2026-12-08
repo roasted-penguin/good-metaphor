@@ -580,13 +580,17 @@ def merge_tag_links(entities: Iterable[Mapping[str, Any]], relationships: Iterab
 # (틀린 태그 연결은 없는 연결보다 나쁘다, T-236 메인 판정).
 # 판본: keep = 1단계 관계 그대로(T-233·T-236), verify = 위 확인, drop = 1단계 태그 관계를 모두 버리고 2단계만,
 # verify-all = verify에 더해 2단계 v2가 고른 연결도 같은 확인을 거친다(2단계 v2 몫 정밀도 76%를 받치려고).
+# 실측(2026-12-09, 고정본 20 + 홀드아웃 20청크, 손 판정 미판정 0): keep 70% → verify-all(확인 v2) 90%(고정본 86%·홀드아웃
+# 92%), 맞는 연결이 있는 게임시스템 38 → 29/108, 틀린 연결 29 → 6. 정밀도 관문(≥ 80%)을 두 셋 모두 넘은 조합은 verify-all뿐이라
+# 운영 기본을 verify-all로(EXTRACT_STEP1_TAGS=keep이면 T-236 그대로). 확인 호출만큼 청크당 약 45초 더 든다.
 STEP1_TAG_MODES = ("keep", "verify", "drop", "verify-all")
-DEFAULT_STEP1_TAGS = "keep"
+DEFAULT_STEP1_TAGS = "verify-all"
 TAG_VERIFY_MARK = "[태그 확인]"  # system 프롬프트 첫머리 표지(테스트 가짜 Ollama가 알아본다)
 # 확인 프롬프트 판본(T-238). v1 = 처음 판. 고정본에서 맞는 연결도 많이 버렸다(레벨 달성으로 열리는 기능을 단계적 해금으로
-# 안 봄, 하위 항목(초급 던전·15성 이상)을 subject로 써 개념 이름과 안 맞음). v2 = 그 두 가지를 규칙으로 더한 판.
+# 안 봄, 하위 항목(초급 던전·15성 이상)을 subject로 써 개념 이름과 안 맞음). v2 = 그 두 가지를 규칙으로 더한 판(운영 기본).
+# verify-all 기준 v1 → v2: 정밀도 86% → 90%, 맞는 연결 게임시스템 22 → 29/108. EXTRACT_VERIFY_PROMPT=v1이면 처음 판.
 TAG_VERIFY_VARIANTS = ("v1", "v2")
-DEFAULT_TAG_VERIFY = "v1"
+DEFAULT_TAG_VERIFY = "v2"
 
 
 def tag_verify_system_prompt(graph: Mapping[str, Any], variant: str = DEFAULT_TAG_VERIFY) -> str:
