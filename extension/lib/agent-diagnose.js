@@ -74,11 +74,19 @@ export function chipCheck(final, reason) {
  * - analogy-without-node: nodeId 없이 answer를 씀(원인 none이면 버려지고, 아니면 no-node로 진다)
  * - none-with-node: 원인 none인데 개념으로 새 비유를 냄
  * - english: 한글에 붙은 영어 낱말(원문·그래프에 없는 것)
+ * - none-after-tone: 말투만 틀린 결과(toneOnly)인데 facts를 읽고도 none(T-235, 읽은 개념 id를 싣는다)
  * @returns {{ reasons: string[], read: string[], feedback: string } | null}
  */
-export function diagnoseProblems({ final, graph, factsRead = new Set(), sentence = '', context = '' }) {
+export function diagnoseProblems({ final, graph, factsRead = new Set(), sentence = '', context = '', toneOnly = false }) {
   const nodeId = typeof final?.nodeId === 'string' && final.nodeId ? final.nodeId : null;
   const answer = typeof final?.answer === 'string' ? final.answer.trim() : '';
+  // T-235: 말투만 틀린 결과(근거 검사는 지남)인데 facts를 읽고도 none — 같은 구조 개념을 보고 놓쳤을 수 있어 한 번만 되묻는다(억지로 만들게 하지는 않는다)
+  if (toneOnly && !nodeId && parseDiagnosis(final).cause === 'none' && factsRead.size) {
+    const ids = [...factsRead].filter(id => graph.nodes.some(n => n.id === id));
+    if (ids.length) {
+      return { reasons: ['none-after-tone'], read: [], feedback: `원래 비유는 말투(해요체)만 틀렸고 근거 검사는 지났어요. 이미 facts를 읽은 개념(${ids.map(id => `id=${id}`).join(', ')}) 중에 문장과 핵심 구조가 같은 것이 있으면 그 개념으로 cause "tone", 해요체 새 비유를 낸다(usedFact는 그 facts 한 문장을 글자 그대로). 정말 없으면 그대로 cause "none", nodeId null로 답한다. 고친 {"final": {...}} 하나로 다시 답한다.` };
+    }
+  }
   if (!answer) return null;
   const reasons = [], notes = [], read = [];
   if (!nodeId) {
@@ -130,7 +138,14 @@ export function diagnoseHints(orig = {}) {
     if (g.reason === 'number-outside') out.push({ cause: 'number', text: '원래 비유에 근거·원문에 없는 숫자가 있었어요.' });
     else out.push({ cause: 'facts', text: '원래 비유가 고른 개념의 사실과 맞지 않았어요.' });
   }
-  if (orig.ending && orig.ending.ok === false) out.push({ cause: 'tone', text: '원래 답이 해요체로 끝나지 않았어요.' });
+  if (orig.ending && orig.ending.ok === false) {
+    // T-235: 근거 검사를 지났는데 말투만 틀렸으면 원래 비유의 구조는 맞았을 가능성이 크다. 👎한 개념은 못 쓰니
+    // 같은 구조인 다른 개념으로 가라고 적는다(T-234 측정 dg10: 같은 구조 개념을 검색으로 보고도 none으로 답함)
+    const groundOk = !(g && g.ok === false);
+    out.push({ cause: 'tone', text: groundOk
+      ? '원래 답이 해요체로 끝나지 않았어요. 근거 검사는 지났으니 원래 비유의 구조는 맞았을 가능성이 커요. 👎한 개념 말고 같은 구조(문장과 같은 방식으로 커지거나·제한하거나·바꾸는)의 다른 개념을 찾아 해요체로 다시 만든다. 그런 개념이 있으면 원인은 tone이고 none이 아니다.'
+      : '원래 답이 해요체로 끝나지 않았어요.' });
+  }
   const cands = Array.isArray(orig.candidates) ? orig.candidates : [];
   const ev = cands.find(c => c?.id === orig.evidence?.nodeId);
   const tagSim = num(ev?.tagSim);
@@ -142,7 +157,7 @@ export function diagnoseHints(orig = {}) {
 }
 
 // 프롬프트·되묻기 규칙 판(평가 캐시 키에 넣는다. 프롬프트나 되묻기 규칙을 바꾸면 올린다)
-export const DIAGNOSE_PROMPT_VERSION = 'T-234.3';
+export const DIAGNOSE_PROMPT_VERSION = 'T-235.1';
 // 숨기지 않고 고칠 기회만 주는 되묻기 횟수 상한(T-234, 이어 묻기 FOLLOWUP_MAX_CORRECTIONS와 같은 생각). 검증 시도 수에는 세지 않는다
 export const DIAGNOSE_MAX_CORRECTIONS = 1;
 
@@ -276,6 +291,8 @@ export async function runDiagnose({ graph, payload, orig = {}, rerun = null, dow
       return { id: n.id, label: n.label, score: num(c.score) !== null ? Math.round(c.score * 1000) / 1000 : null, tag: tag ? { id: tag.id, label: tag.label } : null };
     });
   const hints = diagnoseHints(orig);
+  // 말투만 틀린 결과: 끝맺음 단서는 있고 근거 단서는 없으며 사용자가 "맞는 개념이 없어요"를 고르지 않음(T-235)
+  const toneOnly = hints.some(h => h.cause === 'tone') && !hints.some(h => h.cause === 'facts' || h.cause === 'number') && orig.reason !== 'none';
   const seen = new Set();
   const factsRead = new Set();
   const tools = makeFollowupTools({ graph, searchGraph, seen, factsRead });
@@ -292,7 +309,7 @@ export async function runDiagnose({ graph, payload, orig = {}, rerun = null, dow
     if (!v.ok) return v;
     // 되물을 차례가 없으면 그대로 통과(되묻다 상한에 닿아 답을 잃지 않게)
     if (corrections >= DIAGNOSE_MAX_CORRECTIONS || stepsLeft < 1 || callsLeft < 1) return v;
-    const p = diagnoseProblems({ final, graph, factsRead, sentence: payload.sentence, context: payload.context });
+    const p = diagnoseProblems({ final, graph, factsRead, sentence: payload.sentence, context: payload.context, toneOnly });
     if (!p) return v;
     corrections++;
     passed = v; // 숨김 검사를 지난 답. 고친 답이 검증에 지면 이것을 보인다
