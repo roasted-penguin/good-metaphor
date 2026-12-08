@@ -100,7 +100,7 @@ test('buildDiagnosePrompt(T-234): 답 전에 facts 읽기·usedFact 글자 그�
   assert.match(user, /"action": "search_graph", "args": \{"text": "<문장의 핵심 구조>", "exclude": \["meso"\]\}/, '첫 행동 예시는 👎한 개념을 뺀 검색');
   const none = buildDiagnosePrompt({ domain: '메이플스토리', payload: PAYLOAD, orig: ORIG });
   assert.match(none.user, /\[사용자가 고른 이유\] \(고르지 않음\)/);
-  assert.match(DIAGNOSE_PROMPT_VERSION, /^T-23[45]/);
+  assert.match(DIAGNOSE_PROMPT_VERSION, /^T-23[457]/);
 });
 
 const V = (final, over = {}) => verifyDiagnosis({ final, graph: GRAPH, allowed: new Set(['starforce', 'cube', 'meso']), excluded: new Set(['meso']), sentence: PAYLOAD.sentence, context: PAYLOAD.context, blocklist: BLOCK, ...over });
@@ -375,4 +375,121 @@ test('말풍선 버튼 문구(content.js)가 DIAGNOSE_BUTTON_TEXT와 같다', ()
   const src = readFileSync(new URL('../../extension/content.js', import.meta.url), 'utf8');
   assert.equal(DIAGNOSE_BUTTON_TEXT, '왜 틀렸는지 살펴볼게요');
   assert.ok(src.includes(`'${DIAGNOSE_BUTTON_TEXT}'`));
+});
+
+// ── T-237: 에이전트 답 검증(앞머리 문구·끝맺음 고칠 차례·형식 오류 뒤 개념 없는 답) ──
+import { LAST_NOTE } from '../../extension/lib/agent.js';
+import { PREFIX_REJECTED_TEXT, ENDING_REJECTED_TEXT } from '../../extension/lib/agent-diagnose.js';
+
+test('verifyDiagnosis(T-237): answer는 관심사 analogyPrefix로 시작해야 한다(dg04 "메로로 치면"은 진다)', () => {
+  assert.equal(GRAPH.analogyPrefix, '메이플로 치면');
+  const near = V(okFinal({ answer: '메로로 치면 스타포스 강화와 같은 구조예요.' }));
+  assert.equal(near.ok, false);
+  assert.equal(near.reason, 'prefix');
+  assert.ok(near.feedback.includes('"메이플로 치면"'), '정한 문구를 알려 준다');
+  assert.equal(near.rejected, PREFIX_REJECTED_TEXT);
+  assert.equal(V(okFinal({ answer: '스타포스 강화와 같은 구조예요.' })).reason, 'prefix', '앞머리 없음');
+  assert.equal(V(okFinal({ answer: '  메이플로  치면 스타포스 강화와 같은 구조예요.' })).ok, true, '공백 차이는 받는다');
+  // 앞머리·끝맺음이 함께 틀리면 한 번에 알려 고칠 차례를 아낀다
+  const both = V(okFinal({ answer: '메로로 치면 스타포스 강화와 같은 구조입니다.' }));
+  assert.equal(both.reason, 'prefix,ending');
+  assert.match(both.feedback, /메이플로 치면/); assert.match(both.feedback, /해요체/);
+  // 다른 관심사는 그 관심사의 문구
+  const R = mergeGraphs(loadInterestGraph('restaurant'), null);
+  const rn = R.nodes[0];
+  const rv = f => verifyDiagnosis({ final: { diagnosis: { cause: 'structure' }, nodeId: rn.id, usedFact: rn.facts[0], ...f }, graph: R, allowed: new Set([rn.id]), sentence: PAYLOAD.sentence, context: '' });
+  assert.equal(rv({ answer: `${R.analogyPrefix} ${rn.label}와 같은 구조예요.` }).ok, true);
+  assert.equal(rv({ answer: `메이플로 치면 ${rn.label}와 같은 구조예요.` }).reason, 'prefix');
+});
+
+test('verifyDiagnosis(T-237): 끝맺음 실패 문구는 facts의 ~니다·~다 끝맺음을 따라 쓰지 말라고 알린다', () => {
+  const formal = V(okFinal({ answer: '메이플로 치면 강화할수록 비용이 커집니다.' }));
+  assert.equal(formal.reason, 'ending');
+  assert.equal(formal.rejected, ENDING_REJECTED_TEXT);
+  assert.match(formal.feedback, /facts/);
+  assert.match(formal.feedback, /usedFact는 글자 그대로/);
+});
+
+test('runDiagnose(T-237): 앞머리가 틀린 답은 보이지 않고 되묻는다. 고치면 보이고, 또 틀리면 숨긴다', async () => {
+  const near = { final: okFinal({ answer: '메로로 치면 스타포스 강화와 같은 구조예요.' }) };
+  const s1 = scripted([{ action: 'get_node_facts', args: { nodeId: 'starforce' } }, near, { final: okFinal() }]);
+  const r1 = await runDiagnose({ graph: GRAPH, payload: PAYLOAD, orig: ORIG, downNodeIds: ['meso'], ask: s1.ask, searchGraph: async () => [], blocklist: BLOCK });
+  assert.equal(r1.analogy, okFinal().answer);
+  assert.match(s1.calls[2].user, /\[검증 실패\].*메이플로 치면/);
+  const s2 = scripted([{ action: 'get_node_facts', args: { nodeId: 'starforce' } }, near, near]);
+  const r2 = await runDiagnose({ graph: GRAPH, payload: PAYLOAD, orig: ORIG, downNodeIds: ['meso'], ask: s2.ask, searchGraph: async () => [], blocklist: BLOCK });
+  assert.equal(r2.analogy, '');
+  assert.equal(r2.evidence, null);
+  assert.equal(r2.rejected, PREFIX_REJECTED_TEXT);
+  assert.ok(r2.stopText.startsWith(AGENT_STOP_TEXT));
+});
+
+test('runDiagnose(T-237): dg10 모양(검색 두 번 뒤 "~니다") — 셋째 호출에 [마지막 차례], 넷째 호출로 끝맺음을 고쳐 보인다(상한 4 그대로)', async () => {
+  const LV = node('level_exp');
+  const orig = { ...ORIG, ending: { ok: false } };
+  const searchGraph = async () => [{ id: 'level_exp', label: LV.label, score: 0.8 }];
+  const formal = { final: { diagnosis: { cause: 'tone' }, answer: '메이플로 치면 레벨이 오를수록 필요한 경험치가 커집니다.', nodeId: 'level_exp', usedFact: LV.facts[0] } };
+  const fixed = { final: { ...formal.final, answer: '메이플로 치면 레벨이 오를수록 필요한 경험치가 커지는 것과 같아요.' } };
+  const { ask, calls } = scripted([
+    { action: 'search_graph', args: { text: '구간이 오를수록 커지는 구조', exclude: ['meso'] } },
+    { action: 'search_graph', args: { text: '단계별로 비율이 커짐', exclude: ['meso'] } },
+    formal, fixed
+  ]);
+  const r = await runDiagnose({ graph: GRAPH, payload: PAYLOAD, orig, downNodeIds: ['meso'], ask, searchGraph, blocklist: BLOCK });
+  assert.equal(calls.length, DIAGNOSE_MAX_CALLS);
+  assert.ok(!calls[1].user.includes(LAST_NOTE));
+  assert.ok(calls[2].user.endsWith(LAST_NOTE), '고칠 차례 하나를 남기고 final을 청한다');
+  assert.match(calls[3].user, /\[검증 실패\].*해요체/);
+  assert.equal(r.evidence?.nodeId, 'level_exp');
+  assert.equal(r.analogy, fixed.final.answer);
+  assert.equal(r.debug.stop, null);
+});
+
+test('runDiagnose(T-237): 같은 검색 반복·이미 읽은 facts 다시 읽기는 단계를 쓰지 않고 안내만 붙는다', async () => {
+  const LV = node('level_exp');
+  const searchGraph = async () => [{ id: 'level_exp', label: LV.label, score: 0.8 }];
+  const search = { action: 'search_graph', args: { text: '커지는 구조', exclude: ['meso'] } };
+  const final = { final: { diagnosis: { cause: 'structure' }, answer: '메이플로 치면 레벨이 오를수록 필요한 경험치가 커지는 것과 같아요.', nodeId: 'level_exp', usedFact: LV.facts[0] } };
+  const { ask, calls } = scripted([search, { action: 'get_node_facts', args: { nodeId: 'level_exp' } }, final]);
+  const r = await runDiagnose({ graph: GRAPH, payload: PAYLOAD, orig: ORIG, downNodeIds: ['meso'], ask, searchGraph, blocklist: BLOCK });
+  assert.match(calls[2].user, /이미 읽은 facts예요/);
+  assert.equal(r.evidence?.nodeId, 'level_exp');
+  const s2 = scripted([search, search, final]);
+  const r2 = await runDiagnose({ graph: GRAPH, payload: PAYLOAD, orig: ORIG, downNodeIds: ['meso'], ask: s2.ask, searchGraph, blocklist: BLOCK });
+  assert.match(s2.calls[2].user, /\[반복\].*앞 결과: .*level_exp/);
+  assert.equal(r2.evidence?.nodeId, 'level_exp');
+  assert.equal(r2.debug.steps, 2, '검색 1 + final 1');
+});
+
+test('runDiagnose(T-237): dg11 모양 — 검색 뒤 형식 오류, 그다음 nodeId 없는 답이나 후보 밖 답은 보이지 않는다(규칙 1)', async () => {
+  const search = { action: 'search_graph', args: { text: '다시 누르려면 기다려야 함', exclude: ['meso'] } };
+  const searchGraph = async () => [{ id: 'cube', label: CUBE.label, score: 0.6 }];
+  const noNode = { final: { diagnosis: { cause: 'number' }, answer: '메이플로 치면 쿨타임처럼 1분을 기다리는 것과 같아요.', nodeId: null, usedFact: '' } };
+  // 형식 오류 → 다시 묻기에 nodeId 없는 답 → 또 nodeId 없는 답: 숨긴다
+  const s1 = scripted([search, '함수 호출 모양 글', noNode, noNode]);
+  const r1 = await runDiagnose({ graph: GRAPH, payload: PAYLOAD, orig: ORIG, downNodeIds: ['meso'], ask: s1.ask, searchGraph, blocklist: BLOCK });
+  assert.ok(s1.calls[2].user.includes('[형식 오류]'));
+  assert.equal(r1.analogy, '');
+  assert.equal(r1.evidence, null);
+  assert.equal(r1.rejected, REJECTED_TEXT);
+  assert.ok(r1.debug.trace.some(t => t.type === 'format'));
+  assert.deepEqual(r1.debug.trace.filter(t => t.type === 'verify').map(t => t.reason), ['no-node', 'no-node']);
+  // 그래프에는 있지만 후보·도구 결과에 없는 개념(규칙 1)
+  const LV = node('level_exp');
+  const outside = { final: { diagnosis: { cause: 'structure' }, answer: '메이플로 치면 레벨업과 같아요.', nodeId: 'level_exp', usedFact: LV.facts[0] } };
+  const s2 = scripted([search, '글', outside, outside]);
+  const r2 = await runDiagnose({ graph: GRAPH, payload: PAYLOAD, orig: ORIG, downNodeIds: ['meso'], ask: s2.ask, searchGraph, blocklist: BLOCK });
+  assert.equal(r2.analogy, '');
+  assert.equal(r2.rejected, REJECTED_TEXT);
+  // 그래프에 없는 id
+  const s3 = scripted([search, '글', { final: { ...outside.final, nodeId: 'ghost' } }]);
+  const r3 = await runDiagnose({ graph: GRAPH, payload: PAYLOAD, orig: ORIG, downNodeIds: ['meso'], ask: s3.ask, searchGraph, blocklist: BLOCK });
+  assert.equal(r3.analogy, '');
+  assert.equal(r3.evidence, null);
+  // 형식 오류 뒤에도 남은 호출로 고치면 보인다(검색으로 본 개념)
+  const fixed = { final: { diagnosis: { cause: 'structure' }, answer: `메이플로 치면 ${CUBE.label}와 같은 구조예요.`, nodeId: 'cube', usedFact: CUBE.facts[0] } };
+  const s4 = scripted([search, '글', noNode, fixed]);
+  const r4 = await runDiagnose({ graph: GRAPH, payload: PAYLOAD, orig: ORIG, downNodeIds: ['meso'], ask: s4.ask, searchGraph, blocklist: BLOCK });
+  assert.equal(r4.evidence?.nodeId, 'cube');
+  assert.equal(s4.calls.length, DIAGNOSE_MAX_CALLS);
 });

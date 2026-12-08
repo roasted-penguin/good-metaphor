@@ -15,6 +15,8 @@ export const QUESTION_MAX = 200;
 export const FORMAT_REJECTED_TEXT = '답을 읽지 못했어요.';
 // 프롬프트·검사 규칙 판(평가 캐시 키에 넣는다. 프롬프트나 다시 묻기 규칙을 바꾸면 올린다)
 export const FOLLOWUP_PROMPT_VERSION = 'T-224.2';
+// 이미 facts를 받은 개념을 get_node_facts로 다시 읽었을 때 결과에 붙이는 안내(T-237)
+export const READ_AGAIN_NOTE = '이미 읽은 facts예요. 도구를 더 부르지 말고 이 facts로 final을 낸다.';
 const TAG_LIMIT = 5;
 const SEARCH_LIMIT = 3;
 
@@ -64,9 +66,11 @@ export function makeFollowupTools({ graph, searchGraph, seen, factsRead = new Se
       run: async ({ nodeId } = {}) => {
         const f = nodeFacts(graph, nodeId);
         if (!f) throw new Error('없는 개념이에요');
+        // T-237 dg10: 검색 결과로 이미 facts를 받은 개념을 다시 읽느라 차례를 썼다. 결과는 그대로 주고 바로 답하라고 덧붙인다
+        const again = factsRead.has(f.id);
         seen.add(f.id);
         factsRead.add(f.id);
-        return f;
+        return again ? { ...f, note: READ_AGAIN_NOTE } : f;
       }
     },
     search_graph: {
