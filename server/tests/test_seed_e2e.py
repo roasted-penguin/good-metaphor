@@ -21,10 +21,11 @@ SENTENCE = "강화할 때마다 확률이 낮아지는 구조예요."
 UNAVAILABLE = "검색 인덱스가 아직 준비되지 않았어요."
 
 
-def make_settings(working_dir: Path) -> Settings:
+def make_settings(working_dir: Path, **env: str) -> Settings:
+    # 맥락 순서·키워드 흐름(T-142까지의 경로)을 기본으로 본다. 점수 순위 기본값(T-183)은 RANK_MODE·QUERY_MODE를 넘긴 테스트에서
     return Settings.from_env({
         "LIGHTRAG_WORKING_DIR": str(working_dir), "EMBEDDING_PROVIDER": "hash", "EMBEDDING_DIM": "64",
-        "COMMON_GRAPH_PATH": str(COMMON_GRAPH),
+        "COMMON_GRAPH_PATH": str(COMMON_GRAPH), "RANK_MODE": "context", "QUERY_MODE": "keywords", **env,
     })
 
 
@@ -116,6 +117,24 @@ def test_analogy_uses_seeded_lightrag_index(seeded_dir, llm_calls, query_params)
 
     assert llm.count("keyword") == 1 and llm.count("analogy") == 1
     assert llm_calls == []  # LightRAG가 LLM을 부르지 않았다
+
+
+def test_score_sentence_mode_through_seeded_index(seeded_dir, llm_calls, query_params):
+    """서버 기본(T-183): 키워드 LLM 없이 문장으로 LightRAG를 넓게 찾고, 점수로 다시 매긴 후보를 낸다."""
+    llm = FakeLLM()
+    with TestClient(_app(make_settings(seeded_dir, RANK_MODE="score", QUERY_MODE="sentence"), llm)) as client:
+        res = client.post("/v1/analogy", json={"sentence": SENTENCE}, headers=TOKEN)
+    assert res.status_code == 200, res.text
+    debug = res.json()["debug"]
+    ids = [c["id"] for c in debug["candidates"]]
+    assert len(ids) == 3 and set(ids) <= NODE_IDS
+    assert debug["rank"] == {"mode": "score", "query": "sentence"}
+    scores = [c["score"] for c in debug["candidates"]]
+    assert scores == sorted(scores, reverse=True) and scores[0] != 1.0  # 순위 점수(1.0, 0.9…)가 아니라 계산한 점수
+    _query, param = query_params[0]
+    assert param.hl_keywords == [SENTENCE] and param.ll_keywords == [SENTENCE] and param.top_k == 80
+    assert llm.count("keyword") == 0 and llm.count("analogy") == 1
+    assert llm_calls == []
 
 
 def test_seeded_entities_become_candidates_through_real_context(seeded_dir, llm_calls):

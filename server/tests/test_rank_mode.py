@@ -136,7 +136,7 @@ def test_lazy_retriever는_score면_rescorer를_붙인다(monkeypatch, tmp_path)
     lazy = LazyLightRAGRetriever(s, GRAPH)
     inner = asyncio.run(lazy._ensure())
     assert inner._rescorer is not None and inner._pool_k == 55
-    s2 = _settings(lightrag_working_dir=str(tmp_path))
+    s2 = _settings(rank_mode="context", lightrag_working_dir=str(tmp_path))
     assert asyncio.run(LazyLightRAGRetriever(s2, GRAPH)._ensure())._rescorer is None
 
 
@@ -161,8 +161,9 @@ def test_sentence_모드는_키워드_LLM을_부르지_않고_문장으로_찾�
     assert d["rank"] == {"mode": "score", "query": "sentence"}
 
 
-def test_기본은_키워드와_맥락_순서():
-    client, llm = _client(_settings())
+def test_기본은_점수_순위와_문장_질의_되돌리면_키워드와_맥락_순서():
+    assert (Settings.from_env({}).rank_mode, Settings.from_env({}).query_mode) == ("score", "sentence")
+    client, llm = _client(_settings(rank_mode="context", query_mode="keywords"))
     r = client.post("/v1/analogy", json={"sentence": "스타포스 강화 확률"}, headers=TOKEN)
     assert r.json()["debug"]["rank"] == {"mode": "context", "query": "keywords"}
     assert llm.count("keyword") == 1

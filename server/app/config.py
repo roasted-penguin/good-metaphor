@@ -48,12 +48,14 @@ DEFAULT_EXTRACT_STEP1_TAGS = "verify-all"
 # 확인 호출 프롬프트 판본(T-238). app.extract.TAG_VERIFY_VARIANTS·DEFAULT_TAG_VERIFY와 같아야 한다(테스트가 확인)
 EXTRACT_VERIFY_PROMPTS = ("v1", "v2")
 DEFAULT_EXTRACT_VERIFY_PROMPT = "v2"
-# 서버 순위(T-183). context = LightRAG 맥락 순서(T-142까지), score = 브라우저와 같은 점수식으로 다시 매김(app/rescore.py)
+# 서버 순위(T-183). context = LightRAG 맥락 순서(T-142까지), score = 브라우저와 같은 점수식으로 다시 매김(app/rescore.py).
+# 2026-12-09 측정(맥 Ollama bge-m3)에서 score가 평가셋 13 → 26/44, 홀드아웃 11 → 19/39라 기본은 score(되돌리려면 context)
 RANK_MODES = ("context", "score")
-DEFAULT_RANK_MODE = "context"
-# 검색 질의. keywords = Gemini 키워드(hl·ll), sentence = 문장 자체(키워드 LLM을 부르지 않음)
+DEFAULT_RANK_MODE = "score"
+# 검색 질의. keywords = Gemini 키워드(hl·ll), sentence = 문장 자체(키워드 LLM을 부르지 않음).
+# score 순위에서는 둘의 결과가 같아(LightRAG 후보 모음에 1위가 늘 들어 있음) 호출이 하나 적은 sentence가 기본
 QUERY_MODES = ("keywords", "sentence")
-DEFAULT_QUERY_MODE = "keywords"
+DEFAULT_QUERY_MODE = "sentence"
 # score 모드의 후보 모음. lightrag = LightRAG 맥락의 노드만, graph = 공통 그래프 전체(LightRAG 안 씀, 비교용)
 RESCORE_POOLS = ("lightrag", "graph")
 DEFAULT_RESCORE_POOL = "lightrag"
