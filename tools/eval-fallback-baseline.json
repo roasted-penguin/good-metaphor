@@ -4,7 +4,7 @@
   "tagsVersion": "2026.11.28-2",
   "graphs": {
     "maplestory": "2026.11.29-1",
-    "restaurant": "2026.11.29-1"
+    "restaurant": "2026.12.09-1"
   },
   "summary": {
     "maplestory/eval": {
@@ -31,7 +31,7 @@
     "restaurant/holdout": {
       "n": 11,
       "hit1": 7,
-      "hit3": 7
+      "hit3": 8
     }
   },
   "sets": {
@@ -172,7 +172,7 @@
       {"sentence":"주간 보스 결정석은 한 주에 팔 수 있는 개수가 정해져 있다.","kind":"hit","top3":["weekly_hour_cap","lease_renewal","foreign_worker"],"hit1":false,"hit3":false},
       {"sentence":"Airlines overbook flights because some passengers never show up and their seats would fly empty.","kind":"hit","top3":["unfair_franchise_control","franchise_ad_cost","avg_spend"],"hit1":false,"hit3":false},
       {"sentence":"Gyms get packed right after office hours, so members queue for every machine.","kind":"hit","top3":["unfair_franchise_control","remodel_cost_share","shared_kitchen"],"hit1":false,"hit3":false},
-      {"sentence":"명절 기차표는 값이 그대로라 예매 첫날 먼저 접속한 사람부터 표를 가져간다.","kind":"hit","top3":["sold_out_close","lunch_peak","reservation_open"],"hit1":true,"hit3":true},
+      {"sentence":"명절 기차표는 값이 그대로라 예매 첫날 먼저 접속한 사람부터 표를 가져간다.","kind":"hit","top3":["sold_out_close","open_run","lunch_peak"],"hit1":true,"hit3":true},
       {"sentence":"대형마트는 지자체 조례로 정한 심야 시간에는 문을 열 수 없다.","kind":"hit","top3":["business_hours_limit","retirement_pay","yellow_umbrella"],"hit1":true,"hit3":true}
     ],
     "restaurant/holdout": [
@@ -185,7 +185,7 @@
       {"sentence":"임대료가 오르자 동네 학원들이 줄줄이 수강료를 인상했다.","kind":"hit","top3":["happy_hour","market_saturation","pager_pickup"],"hit1":false,"hit3":false},
       {"sentence":"숙소 예약 사이트는 방이 팔릴 때마다 숙박비의 일정 비율을 호텔에서 수수료로 가져간다.","kind":"hit","top3":["card_fee","delivery_fee","limited_menu"],"hit1":true,"hit3":true},
       {"sentence":"노래방을 차리려면 시설을 갖춘 뒤 구청에 영업 등록을 마쳐야 손님을 받을 수 있다.","kind":"hit","top3":["open_prep","deposit_return","cash_flow_gap"],"hit1":true,"hit3":true},
-      {"sentence":"동네 소아과는 예약을 받지 않고 접수한 순서대로 진료해서 늦게 온 아이는 한참 기다린다.","kind":"hit","top3":["weekly_holiday_pay","one_menu_per_person","sold_out_close"],"hit1":false,"hit3":false},
+      {"sentence":"동네 소아과는 예약을 받지 않고 접수한 순서대로 진료해서 늦게 온 아이는 한참 기다린다.","kind":"hit","top3":["weekly_holiday_pay","restaurant_waiting","one_menu_per_person"],"hit1":false,"hit3":true},
       {"sentence":"공사장은 구청 규정 때문에 이른 아침과 밤에는 소음이 나는 작업을 할 수 없다.","kind":"hit","top3":["business_hours_limit","card_sales_credit","limited_menu"],"hit1":true,"hit3":true}
     ]
   }
