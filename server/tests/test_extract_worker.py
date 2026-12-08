@@ -1289,6 +1289,30 @@ def test_two_step_drops_example_copies_before_asking(tmp_path, ollama):
     assert all("결정석" not in (r["source"], r["target"]) for r in rels)
 
 
+def test_two_step_tag_prompt_v2_keeps_only_answers_about_the_concept(tmp_path, ollama):
+    """tag_prompt="v2"(T-236): system에 subject 규칙, 답의 subject가 물은 개념(이름·별칭)과 맞는 것만 더한다."""
+    s = make_settings(tmp_path)
+    text = "버닝 필드는 버닝 단계가 높을수록 추가 경험치가 늘어난다. 몬파는 하루 7회까지 클리어할 수 있다."
+    ew.enqueue(s, COMMON_WS, "doc-a", text)
+    ollama.extraction = {"entities": [{"name": "몬파", "type": "게임시스템", "description": "던전."}],
+                         "relationships": []}
+    ollama.tag_content = lambda t, concept: json.dumps({"tags": [
+        {"label": "한시적 배율 효과", "confidence": 0.95, "evidence": "버닝 단계가 높을수록", "subject": "버닝 필드"},
+        {"label": "기간당 한도", "confidence": 0.9, "evidence": "하루 7회까지", "subject": "몬스터파크"},
+    ]}, ensure_ascii=False)
+    ins = Inserted()
+    graph = load_common_graph(COMMON_GRAPH)
+    worker = ew.ExtractWorker(s, [COMMON_WS], insert=ins, ollama_url=ollama.url,
+                              extractor=ew.make_ollama_extractor(ollama.url, "gemma4:12b", graph, steps="two",
+                                                                 tag_prompt="v2"))
+    asyncio.run(worker.run_window(IN_WINDOW))
+    (call,) = _tag_calls(ollama)
+    assert '"subject"' in call["messages"][0]["content"]
+    _, ents, rels = ins.calls[0]
+    # 다른 개념(버닝 필드) 이야기는 버리고, 별칭(몬파)으로 물은 개념의 라벨(몬스터파크) 답은 쓴다
+    assert [(r["source"], r["target"]) for r in rels] == [("몬파", "기간당 한도")]
+
+
 def test_two_step_bad_tag_reply_skips_concept_but_chunk_is_done(tmp_path, ollama):
     s = make_settings(tmp_path)
     enqueue_n(s, COMMON_WS, 1)

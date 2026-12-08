@@ -1,0 +1,368 @@
+{
+ "_comment": "T-236 손 판정: T-233 2단계 실측(gemma4:12b think=off, 2단계 v1, 문턱 0.7)이 더한 연결 56개가 입력 글로 뒷받침되는지. 기준: 근거 구절이 그 개념 자체의 규칙을 말하고 태그 설명과 맞으면 ok. 그래프 노드 tags에 없어도 글이 말하면 ok(그래프 일치와 다름). why는 틀린 이유.",
+ "source": "gemma4:12b think=off steps=two (T-233, 2026-12-09)",
+ "labels": [
+  {
+   "chunk": "guide-377-0",
+   "entity": "레벨",
+   "label": "단계적 해금",
+   "ok": true
+  },
+  {
+   "chunk": "guide-377-0",
+   "entity": "어빌리티 포인트",
+   "label": "단계적 해금",
+   "ok": false,
+   "why": "근거는 하이퍼 스킬 이야기"
+  },
+  {
+   "chunk": "guide-377-0",
+   "entity": "스킬 포인트",
+   "label": "단계적 해금",
+   "ok": false,
+   "why": "근거는 하이퍼 스킬 이야기"
+  },
+  {
+   "chunk": "guide-377-0",
+   "entity": "하이퍼 스탯",
+   "label": "단계적 해금",
+   "ok": false,
+   "why": "근거는 하이퍼 스킬 이야기, 하이퍼 스탯 해금 조건은 글에 없음"
+  },
+  {
+   "chunk": "guide-377-0",
+   "entity": "하이퍼 스킬",
+   "label": "단계적 해금",
+   "ok": true
+  },
+  {
+   "chunk": "guide-377-0",
+   "entity": "V 매트릭스",
+   "label": "단계적 해금",
+   "ok": true
+  },
+  {
+   "chunk": "guide-387-0",
+   "entity": "보스 공동 보상 습득 권한",
+   "label": "최소 요구 조건",
+   "ok": true
+  },
+  {
+   "chunk": "guide-396-0",
+   "entity": "아케인포스",
+   "label": "단계적 해금",
+   "ok": false,
+   "why": "근거는 일일 퀘스트 단축 이야기"
+  },
+  {
+   "chunk": "guide-396-0",
+   "entity": "아케인리버 스페셜 컨텐츠",
+   "label": "단계적 해금",
+   "ok": true
+  },
+  {
+   "chunk": "guide-396-0",
+   "entity": "일일 퀘스트",
+   "label": "단계적 해금",
+   "ok": true
+  },
+  {
+   "chunk": "guide-396-0",
+   "entity": "일일 퀘스트",
+   "label": "최소 요구 조건",
+   "ok": true
+  },
+  {
+   "chunk": "guide-397-0",
+   "entity": "메소마켓",
+   "label": "기간당 한도",
+   "ok": true
+  },
+  {
+   "chunk": "guide-397-0",
+   "entity": "메소마켓",
+   "label": "최소 요구 조건",
+   "ok": true
+  },
+  {
+   "chunk": "guide-405-0",
+   "entity": "6차 전직",
+   "label": "단계적 해금",
+   "ok": true
+  },
+  {
+   "chunk": "guide-405-0",
+   "entity": "HEXA 매트릭스",
+   "label": "단계적 해금",
+   "ok": true
+  },
+  {
+   "chunk": "guide-405-0",
+   "entity": "HEXA 코어",
+   "label": "단계적 해금",
+   "ok": true
+  },
+  {
+   "chunk": "guide-405-0",
+   "entity": "코어 강화",
+   "label": "단계적 해금",
+   "ok": false,
+   "why": "코어 활성화 재료는 해금 구조가 아님"
+  },
+  {
+   "chunk": "guide-407-0",
+   "entity": "메이플 유니온",
+   "label": "최소 요구 조건",
+   "ok": true
+  },
+  {
+   "chunk": "guide-407-0",
+   "entity": "메이플 유니온",
+   "label": "단계적 해금",
+   "ok": true
+  },
+  {
+   "chunk": "guide-407-0",
+   "entity": "유니온 스탯",
+   "label": "최소 요구 조건",
+   "ok": false,
+   "why": "시작 조건은 유니온 이야기"
+  },
+  {
+   "chunk": "guide-407-0",
+   "entity": "유니온 스탯",
+   "label": "단계적 해금",
+   "ok": true
+  },
+  {
+   "chunk": "guide-407-0",
+   "entity": "확장 스탯",
+   "label": "단계적 해금",
+   "ok": true
+  },
+  {
+   "chunk": "guide-412-0",
+   "entity": "스타포스 강화",
+   "label": "보유 자산 손실 위험",
+   "ok": true
+  },
+  {
+   "chunk": "guide-412-0",
+   "entity": "스타포스 강화",
+   "label": "단계별 비용 증가",
+   "ok": true
+  },
+  {
+   "chunk": "guide-414-0",
+   "entity": "장비 전승",
+   "label": "최소 요구 조건",
+   "ok": true
+  },
+  {
+   "chunk": "guide-414-0",
+   "entity": "장비 전승",
+   "label": "단계적 해금",
+   "ok": false,
+   "why": "전수 가능 범위는 앞 단계 해금이 아님"
+  },
+  {
+   "chunk": "guide-414-0",
+   "entity": "스타포스 강화",
+   "label": "최소 요구 조건",
+   "ok": false,
+   "why": "레벨 40 조건은 장비 전승 이야기"
+  },
+  {
+   "chunk": "guide-414-0",
+   "entity": "주문서 강화",
+   "label": "최소 요구 조건",
+   "ok": false,
+   "why": "레벨 40 조건은 장비 전승 이야기"
+  },
+  {
+   "chunk": "guide-414-0",
+   "entity": "주문서 강화",
+   "label": "보유 자산 손실 위험",
+   "ok": false,
+   "why": "추출 장비 소멸은 장비 전승 이야기"
+  },
+  {
+   "chunk": "guide-456-0",
+   "entity": "버닝 필드",
+   "label": "한시적 배율 효과",
+   "ok": true
+  },
+  {
+   "chunk": "guide-456-0",
+   "entity": "버닝 필드",
+   "label": "수확 체감",
+   "ok": false,
+   "why": "단계가 높을수록 증가는 수확 체감이 아님"
+  },
+  {
+   "chunk": "guide-456-0",
+   "entity": "버닝 단계",
+   "label": "한시적 배율 효과",
+   "ok": true
+  },
+  {
+   "chunk": "guide-456-0",
+   "entity": "버닝 단계",
+   "label": "기간당 한도",
+   "ok": false,
+   "why": "시간대 규칙이지 기간당 상한이 아님"
+  },
+  {
+   "chunk": "guide-456-0",
+   "entity": "추가 경험치",
+   "label": "한시적 배율 효과",
+   "ok": true
+  },
+  {
+   "chunk": "guide-456-0",
+   "entity": "파티 퀘스트",
+   "label": "한시적 배율 효과",
+   "ok": false,
+   "why": "근거는 버닝 필드 이야기"
+  },
+  {
+   "chunk": "guide-456-0",
+   "entity": "파티 퀘스트",
+   "label": "허용 시간대 제한",
+   "ok": false,
+   "why": "근거는 버닝 필드 이야기"
+  },
+  {
+   "chunk": "guide-456-0",
+   "entity": "보스 컨텐츠",
+   "label": "한시적 배율 효과",
+   "ok": false,
+   "why": "근거는 버닝 필드 이야기"
+  },
+  {
+   "chunk": "guide-456-0",
+   "entity": "보스 컨텐츠",
+   "label": "허용 시간대 제한",
+   "ok": false,
+   "why": "근거는 버닝 필드 이야기"
+  },
+  {
+   "chunk": "guide-458-0",
+   "entity": "보스 파티 모집 게시판",
+   "label": "기간당 한도",
+   "ok": false,
+   "why": "주간 보스 처치 상한은 게시판 규칙이 아님"
+  },
+  {
+   "chunk": "guide-458-0",
+   "entity": "레드 PC",
+   "label": "기간당 한도",
+   "ok": false,
+   "why": "주간 보스 처치 상한은 레드 PC 규칙이 아님"
+  },
+  {
+   "chunk": "guide-458-0",
+   "entity": "보스 파티 모집",
+   "label": "기간당 한도",
+   "ok": false,
+   "why": "주간 보스 처치 상한은 파티 모집 규칙이 아님"
+  },
+  {
+   "chunk": "guide-463-0",
+   "entity": "몬스터파크",
+   "label": "최소 요구 조건",
+   "ok": true
+  },
+  {
+   "chunk": "guide-463-0",
+   "entity": "몬스터파크",
+   "label": "기간당 한도",
+   "ok": true
+  },
+  {
+   "chunk": "guide-463-0",
+   "entity": "레벨 범위 몬스터",
+   "label": "최소 요구 조건",
+   "ok": false,
+   "why": "입장 레벨은 몬스터파크 이야기"
+  },
+  {
+   "chunk": "guide-463-0",
+   "entity": "레벨 범위 몬스터",
+   "label": "기간당 한도",
+   "ok": false,
+   "why": "클리어 횟수는 몬스터파크 이야기"
+  },
+  {
+   "chunk": "patch-746-1",
+   "entity": "퀵패스",
+   "label": "단계적 해금",
+   "ok": true
+  },
+  {
+   "chunk": "patch-766-3",
+   "entity": "아이템 버닝",
+   "label": "허용 시간대 제한",
+   "ok": false,
+   "why": "근거는 산호 주화 상점 기한, 이벤트 기한은 하루 시간대 제한이 아님"
+  },
+  {
+   "chunk": "patch-773-13",
+   "entity": "챌린저스 패스",
+   "label": "기간당 한도",
+   "ok": true
+  },
+  {
+   "chunk": "patch-773-13",
+   "entity": "챌린저스 패스",
+   "label": "공유되는 누적 혜택",
+   "ok": true
+  },
+  {
+   "chunk": "patch-773-13",
+   "entity": "주간 미션",
+   "label": "기간당 한도",
+   "ok": false,
+   "why": "주간 상한은 챌린저스 패스 포인트 이야기"
+  },
+  {
+   "chunk": "patch-773-13",
+   "entity": "주간 미션",
+   "label": "공유되는 누적 혜택",
+   "ok": true
+  },
+  {
+   "chunk": "patch-799-1",
+   "entity": "스타포스 강화",
+   "label": "단계별 비용 증가",
+   "ok": true
+  },
+  {
+   "chunk": "patch-799-1",
+   "entity": "스타포스 강화",
+   "label": "보유 자산 손실 위험",
+   "ok": true
+  },
+  {
+   "chunk": "patch-805-1",
+   "entity": "블루베리 농장",
+   "label": "허용 시간대 제한",
+   "ok": false,
+   "why": "이벤트 기간은 하루 시간대 제한이 아님"
+  },
+  {
+   "chunk": "patch-805-1",
+   "entity": "몬스터파크 핸즈",
+   "label": "한시적 배율 효과",
+   "ok": false,
+   "why": "글에 몬스터파크 핸즈 규칙이 없음(목록 이름뿐)"
+  },
+  {
+   "chunk": "patch-805-1",
+   "entity": "메소마켓",
+   "label": "한시적 배율 효과",
+   "ok": false,
+   "why": "육성 기간은 챌린저스 월드 이야기"
+  }
+ ]
+}

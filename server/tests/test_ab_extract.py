@@ -315,6 +315,13 @@ def test_combo_key_suffixes_two_steps():
     assert ab.combo_key("gemma4:12b", False, "v1", "one") == "gemma4:12b think=off"
     assert ab.combo_key("gemma4:12b", False, "v1", "two") == "gemma4:12b think=off steps=two"
     assert ab.combo_key("m", False, "v2", "two") == "m think=off prompt=v2 steps=two"
+    assert ab.combo_key("m", False, "v1", "two", "v2") == "m think=off steps=two tag=v2"  # T-236
+    assert ab.combo_key("m", False, "v1", "one", "v2") == "m think=off"  # 한 단계엔 2단계 프롬프트가 없음
+
+
+def test_main_rejects_unknown_tag_prompt(tmp_path):
+    with pytest.raises(SystemExit):
+        ab.main(["--steps", "two", "--tag-prompt", "v9", "--out", str(tmp_path)])
 
 
 def test_main_rejects_unknown_steps(tmp_path):
@@ -348,6 +355,63 @@ def test_apply_steps_adds_step2_links_and_drops_example_copies(vocab, graph):
     # 문턱을 낮추면 둘 다(표만 다시 계산, 모델 없이)
     _, rels, _ = ab.apply_steps(row, text, vocab, graph, threshold=0.2)
     assert len(rels) == 2
+
+
+def test_apply_steps_tag_prompt_v2_checks_subject_and_lists_links(vocab, graph):
+    text = "버닝 단계가 높을수록 추가 경험치 획득량 증가. 몬스터파크는 하루 7회까지 클리어 가능."
+    content = json.dumps({"tags": [
+        {"label": "한시적 배율 효과", "confidence": 0.95, "evidence": "버닝 단계가 높을수록", "subject": "버닝 필드"},
+        {"label": "기간당 한도", "confidence": 0.9, "evidence": "하루 7회까지", "subject": "몬스터파크"}]}, ensure_ascii=False)
+    row = _two_row([{"entity": "몬스터파크", "seconds": 1.0, "content": content}],
+                   ents=[{"name": "몬스터파크", "type": "게임시스템"}])
+    _, rels, info = ab.apply_steps(row, text, vocab, graph)  # v1 줄: subject를 보지 않음
+    assert len(rels) == 2 and info["why"]["subject"] == 0
+    assert info["links"] == [["몬스터파크", "한시적 배율 효과"], ["몬스터파크", "기간당 한도"]]
+    _, rels, info = ab.apply_steps({**row, "tagPrompt": "v2"}, text, vocab, graph)
+    assert [r["target"] for r in rels] == ["기간당 한도"] and info["why"]["subject"] == 1
+
+
+def test_tag_labels_fixture_is_well_formed(vocab):
+    """손 판정 파일(T-236): 청크는 고정본에, 라벨은 통제 어휘에, 같은 (청크, 개념, 태그)는 한 번."""
+    data = json.loads(ab.TAG_LABELS.read_text(encoding="utf-8"))
+    chunks = {c["id"] for c in json.loads(ab.FIXTURE.read_text(encoding="utf-8"))["chunks"]}
+    labels = data["labels"]
+    assert len(labels) == 56 and sum(x["ok"] for x in labels) == 30
+    assert all(x["chunk"] in chunks and x["label"] in vocab and isinstance(x["ok"], bool) for x in labels)
+    assert all(x.get("why") for x in labels if not x["ok"])  # 틀린 것엔 이유
+    assert len(ab.load_tag_labels()) == len(labels)
+    assert ab.load_tag_labels(Path("/없는/파일.json")) == {}
+
+
+def test_summarize_steps_counts_hand_labels():
+    rows = [{"chunk": "c1", "metrics": {"entities": 1}, "step1Seconds": 1, "step2Seconds": 1, "step2": [],
+             "step2Info": {"calls": 2, "callFails": 0, "linkedByStep2": 2, "added": 3, "exampleDropped": [],
+                           "why": {"subject": 1},
+                           "links": [["몬스터 파크", "기간당 한도"], ["버닝", "수확 체감"], ["새 개념", "기간당 한도"]]}}]
+    labels = {("c1", "몬스터파크", "기간당 한도"): True, ("c1", "버닝", "수확 체감"): False}
+    st = ab.summarize_steps(rows, labels)
+    assert (st["judgedOk"], st["judgedBad"], st["unjudged"]) == (1, 1, 1)  # 개념 이름은 공백 무시로 대조
+    table = ab.format_step_table({"k": st})
+    assert "1/2 (50%) (미판정 1)" in table and "대상 다름" in table
+    assert ab.summarize_steps(rows)["unjudged"] == 3  # 판정 없으면 모두 미판정
+
+
+def test_run_two_reuses_stored_step1(vocab):
+    async def chat(text):  # 부르면 안 됨
+        raise AssertionError("1단계를 다시 불렀어요")
+
+    asked = []
+
+    async def tag_chat(user):
+        asked.append(user)
+        return {"message": {"content": '{"tags": []}'}}
+
+    prev = {"entitiesRaw": [{"name": "몬스터파크", "type": "게임시스템"}], "relationshipsRaw": [],
+            "content": "{}", "step1Seconds": 123.0, "step2": [{"entity": "옛 답"}]}
+    r = ab.run_two(chat, tag_chat, "몬스터파크", vocab, step1=prev)
+    assert r["step1Reused"] is True and r["step1Seconds"] == 123.0 and len(asked) == 1
+    assert [c["entity"] for c in r["step2"]] == ["몬스터파크"]  # 2단계는 새로
+    assert r["seconds"] == pytest.approx(123.0 + r["step2Seconds"])
 
 
 def test_apply_steps_counts_failed_calls_and_passes_one_step_rows(vocab, graph):
@@ -433,6 +497,31 @@ def test_run_ab_two_steps_rows_resume_and_report(tmp_path):
         # 문턱만 바꿔 다시(모델 호출 없음)
         _, summaries, _ = ab.report(tmp_path, 2, threshold=0.3)
         assert summaries["m think=off steps=two"]["steps"]["added"] == 8 and len(fake.chat_calls) == n
+    finally:
+        fake.stop()
+
+
+def test_run_ab_tag_prompt_v2_reuses_step1_rows(tmp_path):
+    """--steps two --tag-prompt v2 --reuse-step1: v1 2단계 줄의 1단계를 다시 쓰고 2단계만 v2 system으로 부른다."""
+    from tests.test_extract_worker import FakeOllama
+
+    fake = FakeOllama()
+    fake.extraction = {"entities": [{"name": "레벨", "type": "게임시스템"}], "relationships": []}
+    fake.start()
+    try:
+        ab.run_ab(["m"], [False], 2, tmp_path, base=fake.url, steps=["two"])
+        n = len(fake.chat_calls)
+        ab.run_ab(["m"], [False], 2, tmp_path, base=fake.url, steps=["two"], tag_prompt="v2", reuse_step1=True)
+        new = fake.chat_calls[n:]
+        tag_calls = [c for c in new if c["messages"][0]["content"].startswith(TAG_LINK_MARK)]
+        assert len(new) == 1 + 2 and len(tag_calls) == 2  # 데움 1 + 청크마다 2단계 1(1단계 다시 안 부름)
+        assert all('"subject"' in c["messages"][0]["content"] for c in tag_calls)
+        rows = [r for r in ab._load_rows(tmp_path / "rows.jsonl") if r["combo"] == "m think=off steps=two tag=v2"]
+        assert len(rows) == 2 and all(r["step1Reused"] and r["tagPrompt"] == "v2" for r in rows)
+        _, summaries, _ = ab.report(tmp_path, 2)
+        st = summaries["m think=off steps=two tag=v2"]["steps"]
+        assert st["added"] == 0 and st["why"]["subject"] == 2  # 가짜 답엔 subject가 없어 v2에선 버림
+        assert summaries["m think=off steps=two"]["steps"]["added"] == 2
     finally:
         fake.stop()
 

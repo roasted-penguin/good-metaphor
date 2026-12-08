@@ -10,12 +10,15 @@ from app.extract import (
     TAG_LINK_MARK,
     TAG_LINK_MAX,
     TAG_LINK_THRESHOLD,
+    TAG_PROMPT_VARIANTS,
+    concept_names,
     controlled_vocabulary,
     example_bodies,
     filter_example_copies,
     merge_tag_links,
     parse_tag_links,
     select_tag_links,
+    subject_matches,
     tag_link_additions,
     tag_link_system_prompt,
     tag_link_targets,
@@ -136,13 +139,60 @@ def test_select_tag_links_filters_outside_low_evidence_dup_over(vocab):
     ]
     picked, why = select_tag_links(items, text, vocab)
     assert [p["label"] for p in picked] == ["확률형 강화", "보유 자산 손실 위험"]
-    assert why == {"outside": 1, "low": 1, "evidence": 1, "dup": 1, "over": 1}
+    assert why == {"outside": 1, "low": 1, "evidence": 1, "subject": 0, "dup": 1, "over": 1}
     assert TAG_LINK_MAX == 2 and TAG_LINK_THRESHOLD == 0.7
     # 근거 확인을 끄면 근거 없는 답도 문턱만 넘으면 쓴다(표에서 비교용)
     picked, _ = select_tag_links([items[4]], text, vocab, require_evidence=False)
     assert [p["label"] for p in picked] == ["기간당 한도"]
     picked, why = select_tag_links([items[3]], text, vocab, threshold=0.4)
     assert len(picked) == 1 and why["low"] == 0
+
+
+def test_parse_tag_links_reads_fence_first_and_keeps_subject():
+    # T-233 patch-806 퀵패스: 펜스 뒤 설명에 대괄호가 있어 예전에는 응답 실패로 셌다
+    note = ('```json\n{"tags": [{"label": "단계별 비용 증가", "confidence": 0.0, "evidence": "가격 변경"}]}\n```\n\n'
+            '*(참고: [입력] 내용 중 "가격"은 [통제 어휘] 중 가장 가까운 구조를 고른 것이에요.)*')
+    assert parse_tag_links(note) == [{"label": "단계별 비용 증가", "confidence": 0.0, "evidence": "가격 변경"}]
+    two = parse_tag_links('```\n{"tags": []}\n```\n그리고 ```json\n{"tags": [1]}\n```')
+    assert two == []  # 펜스가 여럿이면 처음 읽히는 것
+    sub = parse_tag_links('{"tags": [{"label": "기간당 한도", "confidence": 0.9, "evidence": "하루", "subject": " 몬스터파크 "}]}')
+    assert sub[0]["subject"] == "몬스터파크"
+    assert "subject" not in parse_tag_links('{"tags": [{"label": "기간당 한도"}]}')[0]  # v1 답 모양 그대로
+
+
+def test_tag_link_system_prompt_v2_asks_subject(graph, vocab):
+    assert TAG_PROMPT_VARIANTS == ("v1", "v2")
+    v1, v2 = tag_link_system_prompt(graph), tag_link_system_prompt(graph, "v2")
+    assert v1 == tag_link_system_prompt(graph, "v1") and "subject" not in v1  # 운영 기본(v1)은 T-233 그대로
+    assert v2.startswith(TAG_LINK_MARK) and '"subject"' in v2 and "[개념] 자체의 규칙" in v2
+    assert all(f"- {label}" in v2 for label in vocab) and len(v2) < 5000
+    for name in ("결정석", "주간 보스", "예시"):
+        assert name not in v2
+    with pytest.raises(ValueError):
+        tag_link_system_prompt(graph, "v3")
+
+
+def test_concept_names_and_subject_matches(graph):
+    names = concept_names("몬파", graph)
+    assert names[0] == "몬파" and "몬스터파크" in names  # 별칭으로 물어도 노드 라벨까지
+    assert concept_names("그래프에 없는 개념", graph) == ["그래프에 없는 개념"]
+    assert subject_matches("몬스터파크", names) and subject_matches("몬스터 파크 입장", names)  # 공백 무시·품음
+    assert subject_matches("버닝", ["버닝 필드"])  # 이름 안에 듦
+    assert not subject_matches("버닝 필드", ["파티 퀘스트"]) and not subject_matches("", ["파티 퀘스트"])
+    assert not subject_matches(None, ["파티 퀘스트"])
+
+
+def test_select_tag_links_subject_filter_for_v2(vocab):
+    text = "버닝 단계가 높을수록 추가 경험치 획득량 증가. 파티 퀘스트는 하루 3번만 할 수 있다."
+    items = [
+        {"label": "한시적 배율 효과", "confidence": 0.95, "evidence": "버닝 단계가 높을수록", "subject": "버닝 필드"},
+        {"label": "기간당 한도", "confidence": 0.9, "evidence": "하루 3번만", "subject": "파티 퀘스트"},
+        {"label": "단계적 해금", "confidence": 0.9, "evidence": "파티 퀘스트는"},  # subject 없음
+    ]
+    picked, why = select_tag_links(items, text, vocab, subject_names=["파티 퀘스트", "파퀘"])
+    assert [p["label"] for p in picked] == ["기간당 한도"] and why["subject"] == 2
+    picked, why = select_tag_links(items, text, vocab)  # subject_names 없으면(v1) 확인 안 함
+    assert len(picked) == 2 and why["subject"] == 0 and why["over"] == 1
 
 
 def test_tag_link_additions_make_abstract_entities_and_relations(graph):
