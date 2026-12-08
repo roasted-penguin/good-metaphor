@@ -3,10 +3,11 @@
 청크 20개 × 모델(gemma4:12b, qwen3.5:9b) × thinking(켬, 끔)을 맥 Ollama로 돌려 잰다.
 - 파싱 실패율: 운영 파서(parse_extraction)가 실패하거나 요청이 실패(타임아웃 등)한 청크 비율
 - 청크당 엔티티·관계 수: 운영 후처리(filter_extraction) 뒤
-- 관문 지표(T-209에서 다시 정함, ADR 0006):
-  · 게임시스템 연결률: 게임시스템 엔티티 중 통제 어휘 태그와 관계로 바로 이어진 비율 ≥ 70%
-  · 연결 청크 비율: 태그 연결이 하나라도 있는 청크 비율 ≥ 80%(게임시스템을 덜 뽑아 비율만 올리는 것 막기)
-- 참고 지표: 전체 연결률(아이템·지역·재화·보스까지 분모, T-413 관문 정의), 그래프 일치(공통 그래프 노드와
+- 관문 지표(T-236에서 다시 정함, ADR 0006. 연결마다 손 판정 tests/fixtures/ab_extract_tag_labels.json과 대조):
+  · 손 판정 정밀도: 결과의 게임 개념 → 태그 연결 중 입력 글이 뒷받침하는 것 ≥ 80%(미판정 연결이 남으면 판정 안 함)
+  · 맞는 연결률: 맞는 태그 연결이 있는 게임시스템 비율 ≥ 70%
+  · 맞는 연결 청크: 맞는 연결이 하나라도 있는 청크 비율 ≥ 80%(게임시스템을 덜 뽑아 비율만 올리는 것 막기)
+- 참고 지표: 게임시스템 연결률·연결 청크(틀린 연결도 셈, T-209~T-233 관문), 전체 연결률(아이템·지역·재화·보스까지 분모, T-413 관문 정의), 그래프 일치(공통 그래프 노드와
   이름이 같은 엔티티의 태그 연결 중 그 노드 tags에 있는 것의 비율, 태그 남발 감시), JSON 모드였던 청크 수
 - 청크당 시간(초), 최대 메모리(Ollama /api/ps size와 ollama 프로세스 RSS 합)
 - T-412에서 넘어온 확인 거리: Other·목록 밖 유형 비율, 예시 엔티티 베끼기, 시드 이름 사용, 프롬프트 토큰
@@ -33,7 +34,7 @@ Ollama 설정·launchd는 건드리지 않는다. 모델을 바꿀 때만 keep_a
 2단계 프롬프트 판본(T-236): `--tag-prompt v2`면 답마다 subject(근거 구절이 말하는 대상)를 받아 물은 개념과 맞을 때만
 쓴다(app.extract.select_tag_links subject_names). 조합 키에 " tag=v2"가 붙는다. `--reuse-step1`이면 같은 조합의 v1
 2단계 줄에서 1단계 원본을 다시 써 2단계만 부른다(같은 개념으로 비교, 청크당 약 40초). 2단계 표의 "손 판정"은
-tests/fixtures/ab_extract_tag_labels.json(T-233 연결 56개 판정)과 대조한 맞음 비율이고, 판정 없는 연결은 미판정으로 센다.
+tests/fixtures/ab_extract_tag_labels.json(범위 안 연결 90개 판정)과 대조한 맞음 비율이고, 판정 없는 연결은 미판정으로 센다.
     .venv/bin/python -m tools.ab_extract --models gemma4:12b --think off --steps two --tag-prompt v2 --reuse-step1 --until 06:40
 """
 from __future__ import annotations
@@ -71,8 +72,9 @@ OLLAMA = "http://127.0.0.1:11434"
 MODELS = ("gemma4:12b", "qwen3.5:9b")
 THINKS = (False, True)
 MAX_PARSE_FAIL = 0.05
-MIN_LINK_RATE = 0.70  # 게임시스템 연결률(T-209). T-413에는 전체 게임 개념 엔티티가 분모였다
-MIN_CHUNK_LINK_RATE = 0.80  # 연결 청크 비율(T-209)
+MIN_LINK_RATE = 0.70  # 맞는 연결률(T-236): 손 판정으로 맞는 태그 연결이 있는 게임시스템 비율. T-209~T-233은 틀린 연결도 셌다
+MIN_CHUNK_LINK_RATE = 0.80  # 맞는 연결이 있는 청크 비율(T-236, T-209는 연결 아무거나)
+MIN_PRECISION = 0.80  # 손 판정 정밀도(T-236): 결과의 게임 개념 → 태그 연결 중 맞는 것 비율. 미판정이 남으면 관문 판정 안 함
 SYSTEM_TYPE = "게임시스템"
 STEPS = ("one", "two")  # one = 추출 한 번(T-413~T-210), two = 추출 + 게임시스템마다 태그 연결(T-233)
 
@@ -226,10 +228,13 @@ def graph_tag_pairs(graph: Mapping[str, Any]) -> dict[str, set[str]]:
 def chunk_metrics(text: str, entities: list[Mapping[str, Any]], relationships: list[Mapping[str, Any]],
                   vocabulary: Iterable[str], seed_labels: Iterable[str] = (),
                   example_names: Iterable[str] = (),
-                  known_pairs: Mapping[str, set[str]] | None = None) -> dict[str, Any]:
+                  known_pairs: Mapping[str, set[str]] | None = None,
+                  labels: Mapping[tuple[str, str, str], bool] | None = None, chunk: str = "") -> dict[str, Any]:
     """청크 하나의 추출 결과(파싱 직후 원본) → 지표. 운영과 같이 filter_extraction 뒤 수를 센다.
 
-    known_pairs(graph_tag_pairs)를 주면 그래프 일치(graphPairs·graphAgree)도 센다."""
+    known_pairs(graph_tag_pairs)를 주면 그래프 일치(graphPairs·graphAgree)도 센다.
+    labels(load_tag_labels)와 chunk id를 주면 게임 개념 → 태그 연결마다 손 판정과 대조한다(T-236 관문):
+    pairOk·pairBad·pairUnjudged, 맞는 연결이 있는 게임시스템 수 correctSystems. pairs는 연결 목록(보고·판정 추가용)."""
     vocab = {_norm_name(v) for v in vocabulary}
     allowed_types = {_norm_type(t) for t in ENTITY_TYPES}
     abstract = _norm_type(TAG_ENTITY_TYPE)
@@ -266,6 +271,8 @@ def chunk_metrics(text: str, entities: list[Mapping[str, Any]], relationships: l
         if b in game and (a in tags or a in vocab):
             linked.add(b)
             pairs.add((b, a))
+    judged = {(g, t): (labels or {}).get((chunk, _flat(g), _flat(t))) for g, t in pairs}
+    correct = {g for (g, t), v in judged.items() if v is True}
     graph_pairs = graph_agree = 0
     for g, t in pairs:
         known = (known_pairs or {}).get(_flat(g))
@@ -289,6 +296,11 @@ def chunk_metrics(text: str, entities: list[Mapping[str, Any]], relationships: l
         "linkedSystems": len(linked & systems),
         "graphPairs": graph_pairs,
         "graphAgree": graph_agree,
+        "pairs": sorted([g, t] for g, t in pairs),
+        "pairOk": sum(v is True for v in judged.values()),
+        "pairBad": sum(v is False for v in judged.values()),
+        "pairUnjudged": sum(v is None for v in judged.values()),
+        "correctSystems": len(correct & systems),
         "tags": len(tags),
         "copiedExamples": copied,
         "ungroundedGame": len(ungrounded),
@@ -313,6 +325,9 @@ def summarize(rows: list[Mapping[str, Any]]) -> dict[str, Any]:
     systems, linked_sys = sum(x.get("gameSystems", 0) for x in m), sum(x.get("linkedSystems", 0) for x in m)
     gp, ga = sum(x.get("graphPairs", 0) for x in m), sum(x.get("graphAgree", 0) for x in m)
     with_link = sum(1 for x in m if x["linkedGame"] > 0)
+    p_ok, p_bad, p_un = (sum(x.get(k, 0) for x in m) for k in ("pairOk", "pairBad", "pairUnjudged"))
+    correct_sys = sum(x.get("correctSystems", 0) for x in m)
+    with_correct = sum(1 for x in m if x.get("correctSystems", 0) > 0 or x.get("pairOk", 0) > 0)
     secs = [r["seconds"] for r in rows if r.get("seconds") is not None]
     return {
         "chunks": n,
@@ -331,6 +346,14 @@ def summarize(rows: list[Mapping[str, Any]]) -> dict[str, Any]:
         "graphPairs": gp,
         "graphAgree": ga,
         "graphAgreeRate": ga / gp if gp else 0.0,
+        "pairOk": p_ok,
+        "pairBad": p_bad,
+        "pairUnjudged": p_un,
+        "precision": p_ok / (p_ok + p_bad) if p_ok + p_bad else 0.0,
+        "correctSystems": correct_sys,
+        "correctLinkRate": correct_sys / systems if systems else 0.0,
+        "chunksWithCorrectLink": with_correct,
+        "correctChunkRate": with_correct / len(m) if m else 0.0,
         "jsonModeChunks": sum(1 for r in rows if r.get("jsonMode")),
         "typeOtherRate": total("typeOther") / total("rawEntities") if m and total("rawEntities") else 0.0,
         "typeOutsideRate": total("typeOutside") / total("rawEntities") if m and total("rawEntities") else 0.0,
@@ -344,11 +367,11 @@ def summarize(rows: list[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
-def passes(s: Mapping[str, Any], max_fail: float = MAX_PARSE_FAIL, min_link: float = MIN_LINK_RATE,
-           min_chunk_link: float = MIN_CHUNK_LINK_RATE) -> bool:
-    """L1 관문(T-209 정의): 파싱 실패 ≤ 5%, 게임시스템 연결률 ≥ 70%, 연결 청크 비율 ≥ 80%."""
-    return (s["parseFailRate"] <= max_fail and s["systemLinkRate"] >= min_link
-            and s["chunkLinkRate"] >= min_chunk_link)
+def passes(s: Mapping[str, Any]) -> bool:
+    """L1 관문(T-236 정의, 메인 판정 2026-12-09 "틀린 태그 연결은 없는 연결보다 나쁨"): 파싱 실패 ≤ 5%,
+    손 판정 정밀도 ≥ 80%(미판정 연결 0), 맞는 연결률(맞는 연결이 있는 게임시스템) ≥ 70%, 맞는 연결 청크 ≥ 80%.
+    게임시스템 연결률(틀린 연결 포함, T-209 관문)은 참고 지표로 내렸다."""
+    return not gate_misses(s)
 
 
 def gate_misses(s: Mapping[str, Any]) -> list[str]:
@@ -356,19 +379,23 @@ def gate_misses(s: Mapping[str, Any]) -> list[str]:
     out = []
     if s["parseFailRate"] > MAX_PARSE_FAIL:
         out.append("파싱")
-    if s["systemLinkRate"] < MIN_LINK_RATE:
-        out.append("시스템 연결")
-    if s["chunkLinkRate"] < MIN_CHUNK_LINK_RATE:
+    if s.get("pairUnjudged", 0) or not (s.get("pairOk", 0) + s.get("pairBad", 0)):
+        out.append("미판정")
+    elif s["precision"] < MIN_PRECISION:
+        out.append("정밀도")
+    if s.get("correctLinkRate", 0.0) < MIN_LINK_RATE:
+        out.append("맞는 연결")
+    if s.get("correctChunkRate", 0.0) < MIN_CHUNK_LINK_RATE:
         out.append("청크")
     return out
 
 
 def choose_default(summaries: Mapping[str, Mapping[str, Any]]) -> str | None:
-    """관문을 넘는 조합 중 게임시스템 연결률 높은 순, 같으면 빠른 순. 없으면 None(지금 기본값 유지)."""
+    """관문을 넘는 조합 중 맞는 연결률 높은 순, 같으면 빠른 순. 없으면 None(지금 기본값 유지)."""
     ok = [(k, s) for k, s in summaries.items() if passes(s)]
     if not ok:
         return None
-    return sorted(ok, key=lambda kv: (-kv[1]["systemLinkRate"], kv[1]["secondsPerChunk"]))[0][0]
+    return sorted(ok, key=lambda kv: (-kv[1]["correctLinkRate"], kv[1]["secondsPerChunk"]))[0][0]
 
 
 def pending_chunks(chunks: list[Mapping[str, Any]], rows: Iterable[Mapping[str, Any]], key: str) -> list[Mapping[str, Any]]:
@@ -407,16 +434,16 @@ def should_abort(err: BaseException) -> bool:
 
 
 def combo_key(model: str, think: bool, prompt: str = DEFAULT_PROMPT, steps: str = "one",
-              tag_prompt: str = DEFAULT_TAG_PROMPT) -> str:
+              tag_prompt: str = "v1") -> str:
     """조합 키. v1(기본) 프롬프트·한 단계는 T-413·T-185 결과 줄과 같은 키를 쓰려고 접미사를 붙이지 않는다.
-    2단계 프롬프트가 v1이 아니면(T-236) " tag=v2"가 붙는다(한 단계에는 2단계 프롬프트가 없어 붙이지 않음)."""
+    2단계 프롬프트가 v1이 아니면(T-236, 운영 기본 v2여도) " tag=v2"가 붙는다(한 단계에는 2단계 프롬프트가 없어 붙이지 않음)."""
     key = f"{model} think={'on' if think else 'off'}"
     if prompt != DEFAULT_PROMPT:
         key += f" prompt={prompt}"
     if steps == "one":
         return key
     key += f" steps={steps}"
-    return key if tag_prompt == DEFAULT_TAG_PROMPT else f"{key} tag={tag_prompt}"
+    return key if tag_prompt == "v1" else f"{key} tag={tag_prompt}"  # T-233 줄 키를 그대로 두려고 v1 기준
 
 
 def apply_steps(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], graph: Mapping[str, Any],
@@ -430,7 +457,7 @@ def apply_steps(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], gr
     if row.get("steps") != "two":
         return ents, rels, {}
     ents, rels, dropped = filter_example_copies(text, ents, rels, row.get("prompt") or DEFAULT_PROMPT)
-    v2 = (row.get("tagPrompt") or DEFAULT_TAG_PROMPT) == "v2"
+    v2 = (row.get("tagPrompt") or "v1") == "v2"  # tagPrompt가 없는 줄은 T-233(v1)
     info = {"exampleDropped": dropped, "calls": 0, "callFails": 0, "linkedByStep2": 0, "added": 0, "links": [],
             "why": {"outside": 0, "low": 0, "evidence": 0, "subject": 0, "dup": 0, "over": 0}}
     for call in row.get("step2") or []:
@@ -458,15 +485,21 @@ def apply_steps(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], gr
 
 def format_table(summaries: Mapping[str, Mapping[str, Any]], memory: Mapping[str, Mapping[str, Any]] | None = None) -> str:
     memory = memory or {}
-    head = ("| 조합 | 파싱 실패 | 엔티티/청크 | 관계/청크 | 게임시스템 연결률(관문) | 연결 청크(관문) | 전체 연결률(참고) | "
+    head = ("| 조합 | 파싱 실패 | 엔티티/청크 | 관계/청크 | 손 판정 정밀도(관문, 미판정) | 맞는 연결률(관문) | "
+            "맞는 연결 청크(관문) | 게임시스템 연결률(참고) | 연결 청크(참고) | 전체 연결률(참고) | "
             "그래프 일치(참고) | 초/청크(최대) | 최대 메모리 | Other·목록 밖 유형 | 예시 베낌 | JSON 모드 | 관문 |")
-    lines = [head, "| " + " | ".join(["---"] * 14) + " |"]
+    lines = [head, "| " + " | ".join(["---"] * 17) + " |"]
     for k, s in summaries.items():
         mem = memory.get(k) or {}
         gb = lambda b: f"{b / 1e9:.1f}GB" if b else "—"  # noqa: E731
         lines.append(
             f"| {k} | {s['parseFail']}/{s['chunks']} ({s['parseFailRate']:.0%}) | {s['entitiesPerChunk']:.1f} | "
-            f"{s['relationshipsPerChunk']:.1f} | {s['linkedSystems']}/{s['gameSystems']} ({s['systemLinkRate']:.0%}) | "
+            f"{s['relationshipsPerChunk']:.1f} | "
+            f"{s.get('pairOk', 0)}/{s.get('pairOk', 0) + s.get('pairBad', 0)} ({s.get('precision', 0.0):.0%})"
+            f"{' 미판정 ' + str(s['pairUnjudged']) if s.get('pairUnjudged') else ''} | "
+            f"{s.get('correctSystems', 0)}/{s['gameSystems']} ({s.get('correctLinkRate', 0.0):.0%}) | "
+            f"{s.get('chunksWithCorrectLink', 0)}/{s['chunks'] - s['parseFail']} ({s.get('correctChunkRate', 0.0):.0%}) | "
+            f"{s['linkedSystems']}/{s['gameSystems']} ({s['systemLinkRate']:.0%}) | "
             f"{s['chunksWithLink']}/{s['chunks'] - s['parseFail']} ({s['chunkLinkRate']:.0%}) | "
             f"{s['linkedGame']}/{s['gameEntities']} ({s['linkRate']:.0%}) | "
             f"{s['graphAgree']}/{s['graphPairs']} | {s['secondsPerChunk']:.1f} ({s['secondsMax']:.0f}) | "
@@ -478,11 +511,12 @@ def format_table(summaries: Mapping[str, Mapping[str, Any]], memory: Mapping[str
 
 
 def load_tag_labels(path: Path = TAG_LABELS) -> dict[tuple[str, str, str], bool]:
-    """손 판정 파일 → {(청크, 개념(공백 뺀 정규화), 태그 라벨): 맞음}. 파일이 없으면 빈 dict."""
+    """손 판정 파일 → {(청크, 개념, 태그 라벨)(둘 다 공백 뺀 정규화): 맞음}. 파일이 없으면 빈 dict."""
     if not path.exists():
         return {}
     data = json.loads(path.read_text(encoding="utf-8"))
-    return {(x["chunk"], _flat(_norm_name(x["entity"])), x["label"]): bool(x["ok"]) for x in data["labels"]}
+    return {(x["chunk"], _flat(_norm_name(x["entity"])), _flat(_norm_name(x["label"]))): bool(x["ok"])
+            for x in data["labels"]}
 
 
 def summarize_steps(rows: list[Mapping[str, Any]],
@@ -498,7 +532,7 @@ def summarize_steps(rows: list[Mapping[str, Any]],
     for i in infos:
         for k, v in i["why"].items():
             why[k] = why.get(k, 0) + v
-    judged = [(labels or {}).get((r["chunk"], _flat(_norm_name(e)), t)) for r in ok
+    judged = [(labels or {}).get((r["chunk"], _flat(_norm_name(e)), _flat(_norm_name(t)))) for r in ok
               for e, t in r["step2Info"].get("links") or []]
     return {
         "chunks": len(ok),
@@ -699,7 +733,7 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
         for think, prompt, step in [(t, p, st) for t in thinks for p in prompts for st in steps]:
             key = combo_key(model, think, prompt, step, tag_prompt)
             reuse: dict[str, Mapping[str, Any]] = {}
-            src = combo_key(model, think, prompt, "two")
+            src = combo_key(model, think, prompt, "two", "v1")
             if reuse_step1 and step == "two" and src != key:
                 reuse = {r["chunk"]: r for r in _load_rows(rows_path)
                          if r["combo"] == src and not r.get("error") and "entitiesRaw" in r}
@@ -769,6 +803,7 @@ def report(out_dir: Path, limit: int | None = None,
     seeds = [n["label"] for n in graph.get("nodes", [])]
     examples = {p: example_entity_names(p) for p in PROMPT_VARIANTS}
     known = graph_tag_pairs(graph)
+    labels = load_tag_labels()
     chunks = {c["id"]: c for c in json.loads(FIXTURE.read_text(encoding="utf-8"))["chunks"][:limit]}
     by_combo: dict[str, list[dict]] = {}
     for r in _load_rows(out_dir / "rows.jsonl"):
@@ -777,7 +812,8 @@ def report(out_dir: Path, limit: int | None = None,
         if not r.get("error"):
             text = chunks[r["chunk"]]["text"]
             ents, rels, info = apply_steps(r, text, vocab, graph, threshold)
-            r["metrics"] = chunk_metrics(text, ents, rels, vocab, seeds, examples[r.get("prompt") or DEFAULT_PROMPT], known)
+            r["metrics"] = chunk_metrics(text, ents, rels, vocab, seeds, examples[r.get("prompt") or DEFAULT_PROMPT], known,
+                                         labels, r["chunk"])
             if info:
                 r["step2Info"] = info
         by_combo.setdefault(r["combo"], []).append(r)
@@ -789,7 +825,6 @@ def report(out_dir: Path, limit: int | None = None,
     memory = json.loads(mem_path.read_text()) if mem_path.exists() else {}
     (out_dir / "summary.json").write_text(json.dumps(summaries, ensure_ascii=False, indent=2))
     table = format_table(summaries, memory)
-    labels = load_tag_labels()
     two = {k: summarize_steps(by_combo[k], labels) for k in summaries if any(r.get("steps") == "two" for r in by_combo[k])}
     if two:
         table += "\n\n" + format_step_table(two, threshold)

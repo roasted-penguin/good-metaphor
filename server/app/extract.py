@@ -373,13 +373,14 @@ TAG_LINK_MAX = 2  # 개념당 태그 수 상한(v2 관계 규칙의 "1~2개"와 
 TAG_LINK_MARK = "[태그 연결]"  # system 프롬프트 첫머리 표지(테스트 가짜 Ollama가 이걸로 2단계 요청을 알아본다)
 TAG_LINK_KEYWORDS = "추상구조"
 
-# 2단계 프롬프트 판본(T-236). v1 = T-233 그대로(운영 기본). v2 = 근거 구절이 "그 개념 자체"의 규칙이어야 한다는
+# 2단계 프롬프트 판본(T-236). v1 = T-233 그대로. v2(운영 기본) = 근거 구절이 "그 개념 자체"의 규칙이어야 한다는
 # 규칙 + 답마다 subject(근거 구절이 규칙을 말하는 대상 이름)를 받아, subject가 물은 개념(이름·별칭)과 맞을 때만 쓴다.
 # T-233 원답은 같은 근거 구절을 여러 개념에 붙였다(guide-456: 한 구절로 네 개념에 "한시적 배율 효과"). 원답에는
 # 구절이 누구 이야기인지 정보가 없어 오프라인 규칙(구절 주인 하나·개념 이름 근접)으로는 관문을 지키며 거를 수 없었다.
-# v2는 맥 밤 시간창 A/B(tools.ab_extract --steps two --tag-prompt v2 --reuse-step1)로 잰 뒤에만 기본값으로 올린다.
+# 밤 실측(2026-12-09, tools.ab_extract --steps two --tag-prompt v2 --reuse-step1): 2단계가 더한 연결의 손 판정
+# 정밀도 54% → 76%, 메인 판정("틀린 태그 연결은 없는 연결보다 나쁨")으로 운영 기본을 v2로. EXTRACT_TAG_PROMPT=v1이면 끈다.
 TAG_PROMPT_VARIANTS = ("v1", "v2")
-DEFAULT_TAG_PROMPT = "v1"
+DEFAULT_TAG_PROMPT = "v2"
 
 
 def tag_link_system_prompt(graph: Mapping[str, Any], variant: str = DEFAULT_TAG_PROMPT) -> str:
