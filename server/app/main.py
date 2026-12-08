@@ -163,7 +163,8 @@ def create_app(deps: dict[str, Any] | None = None) -> FastAPI:
         emb = embedding_identity(s)
         app.state.pipeline = AnalogyPipeline(graph, keyword_llm, analogy_llm, retriever, s.analogy_model,
                                              blocklist=app.state.blocklist,
-                                             embedder_id=f"{emb['provider']}:{emb['model']}")
+                                             embedder_id=f"{emb['provider']}:{emb['model']}",
+                                             query_mode=s.query_mode, rank_mode=s.rank_mode)
         return app.state.pipeline
 
     @app.exception_handler(Exception)

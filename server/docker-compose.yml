@@ -25,8 +25,11 @@ services:
       TAGS_PATH: /data/common/tags.json
       # LightRAG 인덱스(T-140). 이름 있는 볼륨이라 컨테이너를 지워도 남는다. 서버와 시드가 같은 경로·EMBEDDING_*를 쓴다
       LIGHTRAG_WORKING_DIR: /data/rag_storage
+      # 점수 순위(RANK_MODE=score, T-183)의 가중치·감점·별칭 가산. 확장과 같은 admin.json을 읽기 전용으로
+      ADMIN_CONFIG_PATH: /data/config/admin.json
     volumes:
       - ../extension/data/common:/data/common:ro
+      - ../extension/config/admin.json:/data/config/admin.json:ro
       - rag_storage:/data/rag_storage
 
 volumes:

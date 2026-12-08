@@ -48,6 +48,19 @@ DEFAULT_EXTRACT_STEP1_TAGS = "verify-all"
 # 확인 호출 프롬프트 판본(T-238). app.extract.TAG_VERIFY_VARIANTS·DEFAULT_TAG_VERIFY와 같아야 한다(테스트가 확인)
 EXTRACT_VERIFY_PROMPTS = ("v1", "v2")
 DEFAULT_EXTRACT_VERIFY_PROMPT = "v2"
+# 서버 순위(T-183). context = LightRAG 맥락 순서(T-142까지), score = 브라우저와 같은 점수식으로 다시 매김(app/rescore.py)
+RANK_MODES = ("context", "score")
+DEFAULT_RANK_MODE = "context"
+# 검색 질의. keywords = Gemini 키워드(hl·ll), sentence = 문장 자체(키워드 LLM을 부르지 않음)
+QUERY_MODES = ("keywords", "sentence")
+DEFAULT_QUERY_MODE = "keywords"
+# score 모드의 후보 모음. lightrag = LightRAG 맥락의 노드만, graph = 공통 그래프 전체(LightRAG 안 씀, 비교용)
+RESCORE_POOLS = ("lightrag", "graph")
+DEFAULT_RESCORE_POOL = "lightrag"
+# score 모드에서 LightRAG에 넓게 달라고 할 개체 수(QueryParam.top_k, 기본 40)
+DEFAULT_RESCORE_POOL_K = 80
+# 점수식 가중치·감점·별칭 가산은 확장 admin.json의 retrieval을 그대로 읽는다(브라우저와 같은 값)
+DEFAULT_ADMIN_CONFIG_PATH = REPO_ROOT / "extension" / "config" / "admin.json"
 
 
 def _parse_origins(raw: str | None) -> tuple[str, ...]:
@@ -176,6 +189,12 @@ class Settings:
     extract_verify_prompt: str = DEFAULT_EXTRACT_VERIFY_PROMPT
     # 워커가 도는 워크스페이스들. 비우면 (workspace,)
     extract_workspaces: tuple[str, ...] = ()
+    # 서버 순위(T-183)
+    rank_mode: str = DEFAULT_RANK_MODE
+    query_mode: str = DEFAULT_QUERY_MODE
+    rescore_pool: str = DEFAULT_RESCORE_POOL
+    rescore_pool_k: int = DEFAULT_RESCORE_POOL_K
+    admin_config_path: str = str(DEFAULT_ADMIN_CONFIG_PATH)
 
     def __post_init__(self) -> None:
         # 워크스페이스 이름은 --reset이 지우는 폴더 이름이 된다. 설정을 읽을 때 바로 막는다(T-140)
@@ -192,6 +211,12 @@ class Settings:
             raise ValueError(f"EXTRACT_STEP1_TAGS는 keep·verify·drop·verify-all만 돼요: {self.extract_step1_tags!r}")
         if self.extract_verify_prompt not in EXTRACT_VERIFY_PROMPTS:
             raise ValueError(f"EXTRACT_VERIFY_PROMPT는 v1 또는 v2만 돼요: {self.extract_verify_prompt!r}")
+        if self.rank_mode not in RANK_MODES:
+            raise ValueError(f"RANK_MODE는 context 또는 score만 돼요: {self.rank_mode!r}")
+        if self.query_mode not in QUERY_MODES:
+            raise ValueError(f"QUERY_MODE는 keywords 또는 sentence만 돼요: {self.query_mode!r}")
+        if self.rescore_pool not in RESCORE_POOLS:
+            raise ValueError(f"RESCORE_POOL은 lightrag 또는 graph만 돼요: {self.rescore_pool!r}")
         if not self.extract_workspaces:
             object.__setattr__(self, "extract_workspaces", (self.workspace,))
         for ws in self.extract_workspaces:
@@ -243,4 +268,9 @@ class Settings:
             extract_step1_tags=(env.get("EXTRACT_STEP1_TAGS") or DEFAULT_EXTRACT_STEP1_TAGS).strip().lower(),
             extract_verify_prompt=(env.get("EXTRACT_VERIFY_PROMPT") or DEFAULT_EXTRACT_VERIFY_PROMPT).strip().lower(),
             extract_workspaces=_parse_origins(env.get("EXTRACT_WORKSPACES")),
+            rank_mode=(env.get("RANK_MODE") or DEFAULT_RANK_MODE).strip().lower(),
+            query_mode=(env.get("QUERY_MODE") or DEFAULT_QUERY_MODE).strip().lower(),
+            rescore_pool=(env.get("RESCORE_POOL") or DEFAULT_RESCORE_POOL).strip().lower(),
+            rescore_pool_k=int(env.get("RESCORE_POOL_K") or DEFAULT_RESCORE_POOL_K),
+            admin_config_path=env.get("ADMIN_CONFIG_PATH") or str(DEFAULT_ADMIN_CONFIG_PATH),
         )
