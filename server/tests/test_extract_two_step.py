@@ -24,6 +24,17 @@ from app.extract import (
     tag_link_targets,
     tag_link_user,
 )
+from app.extract import (
+    DEFAULT_STEP1_TAGS,
+    STEP1_TAG_MODES,
+    TAG_VERIFY_MARK,
+    drop_step1_tag_relations,
+    parse_tag_verify,
+    step1_tag_relations,
+    tag_verified,
+    tag_verify_system_prompt,
+    tag_verify_user,
+)
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
 COMMON_GRAPH = REPO_ROOT / "extension" / "data" / "common" / "maplestory.json"
@@ -212,3 +223,74 @@ def test_merge_tag_links_skips_existing_entities_and_pairs():
     assert [e["name"] for e in out_e] == ["스타포스 강화", "확률형 강화", "단계별 비용 증가"]
     assert [r["target"] for r in out_r] == ["스타포스 강화", "단계별 비용 증가"] and added == 1
     assert len(ents) == 2 and len(rels) == 1  # 입력은 그대로
+
+
+# ── 1단계 태그 관계 확인(T-238) ─────────────────────────
+
+
+def test_step1_tag_modes():
+    assert STEP1_TAG_MODES == ("keep", "verify", "drop") and DEFAULT_STEP1_TAGS in STEP1_TAG_MODES
+
+
+def test_tag_verify_prompt_and_user(graph, vocab):
+    system = tag_verify_system_prompt(graph)
+    assert system.startswith(TAG_VERIFY_MARK) and not system.startswith(TAG_LINK_MARK)
+    assert '"subject"' in system and '"ok"' in system and "[개념] 자체의 규칙" in system
+    assert "진행 기간" in system  # 행사 기간을 시간대·기간 한도로 보지 않게(T-236 틀린 연결)
+    assert all(f"- {label}" in system for label in vocab) and len(system) < 5000
+    for name in ("결정석", "주간 보스", "예시"):
+        assert name not in system
+    user = tag_verify_user("몬스터파크는 하루 7회.", "몬스터파크", "기간당 한도", graph)
+    assert user.startswith("[입력]\n몬스터파크는 하루 7회.") and "[개념] 몬스터파크" in user
+    assert "[구조] 기간당 한도: 일정 기간 안에" in user
+    assert tag_verify_user("글", "x", "목록 밖", graph).endswith("[구조] 목록 밖")
+
+
+def test_step1_tag_relations_pairs_once_and_skips_non_tag(vocab):
+    ents = [{"name": "몬스터파크", "type": "게임시스템"}, {"name": "메소", "type": "재화"},
+            {"name": "기간당 한도", "type": TAG_ENTITY_TYPE}]
+    rels = [
+        {"source": "몬스터파크", "target": "기간당 한도"},
+        {"source": "기간당한도", "target": "몬스터 파크"},  # 방향·공백만 다른 같은 짝
+        {"source": "몬스터파크", "target": "메소"},  # 태그 관계 아님
+        {"source": "기간당 한도", "target": "최소 요구 조건"},  # 둘 다 라벨
+        {"source": "메소", "target": "목록밖구조"},  # 목록 밖은 filter_extraction이 버림
+        {"source": "메소", "target": "희소성 가치"},
+    ]
+    assert step1_tag_relations(ents, rels, vocab) == [("몬스터파크", "기간당 한도"), ("메소", "희소성 가치")]
+
+
+def test_parse_tag_verify_shapes():
+    assert parse_tag_verify('```json\n{"ok": true, "confidence": 0.9, "evidence": " 하루 7회 ", "subject": "몬파"}\n```') == {
+        "ok": True, "confidence": 0.9, "evidence": "하루 7회", "subject": "몬파"}
+    a = parse_tag_verify('답: {"ok": "false", "confidence": "높음"} 끝')
+    assert a == {"ok": False, "confidence": 0.0, "evidence": "", "subject": ""}
+    assert parse_tag_verify('{"ok": "True"}')["ok"] is True and parse_tag_verify('{"ok": 1}')["ok"] is False
+    for bad in ("모르겠어요", "[1, 2]", ""):
+        with pytest.raises(ValueError):
+            parse_tag_verify(bad)
+
+
+def test_tag_verified_reasons():
+    text = "몬스터파크는 하루 7회까지 클리어 가능. 버닝 단계가 높을수록 경험치 증가."
+    names = ["몬스터파크", "몬파"]
+    good = {"ok": True, "confidence": 0.95, "evidence": "하루 7회까지", "subject": "몬스터 파크"}
+    assert tag_verified(good, text, names) is None
+    assert tag_verified({**good, "ok": False}, text, names) == "not_ok"
+    assert tag_verified({**good, "confidence": 0.5}, text, names) == "low"
+    assert tag_verified({**good, "confidence": 0.5}, text, names, threshold=0.4) is None
+    assert tag_verified({**good, "evidence": "하루 14회"}, text, names) == "evidence"
+    assert tag_verified({**good, "evidence": ""}, text, names) == "evidence"
+    assert tag_verified({**good, "evidence": "버닝 단계가", "subject": "버닝 필드"}, text, names) == "subject"
+
+
+def test_drop_step1_tag_relations_keeps_listed_and_other_relations(vocab):
+    rels = [
+        {"source": "몬스터파크", "target": "기간당 한도"},
+        {"source": "최소 요구 조건", "target": "몬스터파크"},
+        {"source": "몬스터파크", "target": "메소"},
+    ]
+    out = drop_step1_tag_relations(rels, vocab, [("몬스터파크", "최소 요구 조건")])
+    assert out == rels[1:]
+    assert drop_step1_tag_relations(rels, vocab) == rels[2:]  # keep 없으면 태그 관계 모두 버림
+    assert len(rels) == 3

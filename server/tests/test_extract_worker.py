@@ -16,7 +16,7 @@ from pathlib import Path
 import pytest
 
 from app import extract_worker as ew
-from app.extract import TAG_LINK_MARK
+from app.extract import TAG_LINK_MARK, TAG_VERIFY_MARK
 from app.config import Settings, load_common_graph
 from app.seedmeta import WorkspaceError
 
@@ -54,6 +54,16 @@ def fake_tag_reply(fake: "FakeOllama", user: str) -> str:
     ]}, ensure_ascii=False)
 
 
+def fake_verify_reply(fake: "FakeOllama", user: str) -> str:
+    """1단계 태그 관계 확인 기본 답(T-238): ok, 확신 0.9, 근거 = 청크 앞 12자, subject = 물은 개념."""
+    text = user.split("[입력]\n", 1)[1].split("\n\n[개념]", 1)[0]
+    concept = user.split("[개념] ", 1)[1].split("\n", 1)[0]
+    label = user.split("[구조] ", 1)[1].split(":", 1)[0].split("\n", 1)[0]
+    if fake.verify_content is not None:
+        return fake.verify_content(text, concept, label)
+    return json.dumps({"ok": True, "confidence": 0.9, "evidence": text[:12], "subject": concept}, ensure_ascii=False)
+
+
 class FakeOllama:
     """/api/tags 와 /api/chat 만 흉내 낸다.
 
@@ -75,6 +85,8 @@ class FakeOllama:
         self.fenced = False
         # 2단계 태그 연결 요청(system이 TAG_LINK_MARK로 시작, T-233)의 답을 바꾸려면 (청크 글, 개념 줄) → content
         self.tag_content = None
+        # 1단계 태그 관계 확인 요청(system이 TAG_VERIFY_MARK로 시작, T-238)의 답을 바꾸려면 (청크 글, 개념, 라벨) → content
+        self.verify_content = None
         # dict면 1단계 추출 요청에 이 {"entities", "relationships"}로 답한다(기본은 아래 스타포스 강화 응답)
         self.extraction = None
         self._server: ThreadingHTTPServer | None = None
@@ -151,6 +163,11 @@ class FakeOllama:
                     self._json(501, {"error": "structured output is unavailable"})
                     return
                 user = body["messages"][-1]["content"]
+                if body["messages"][0]["content"].startswith(TAG_VERIFY_MARK):
+                    content = fake_verify_reply(fake, user)
+                    self._json(200, {"model": body.get("model"), "message": {"role": "assistant", "content": content},
+                                     "done": True, "prompt_eval_count": 900, "eval_count": 30})
+                    return
                 if body["messages"][0]["content"].startswith(TAG_LINK_MARK):
                     content = fake_tag_reply(fake, user)
                     self._json(200, {"model": body.get("model"), "message": {"role": "assistant", "content": content},
@@ -1380,3 +1397,89 @@ def test_two_step_works_without_json_mode(tmp_path, ollama):
     assert summary["done"] == 1
     _, ents, rels = ins.calls[0]
     assert [r["target"] for r in rels] == ["확률형 강화"]
+
+
+# ── 1단계 태그 관계 처리(T-238) ─────────────────────────
+
+
+def _verify_calls(fake: FakeOllama) -> list[dict]:
+    return [c for c in fake.chat_calls if c["messages"][0]["content"].startswith(TAG_VERIFY_MARK)]
+
+
+def test_extract_step1_tags_setting_default_and_validates(tmp_path):
+    """EXTRACT_STEP1_TAGS: 목록·기본은 app.extract와 같고, 목록 밖이면 설정을 읽을 때 막는다."""
+    from app.config import DEFAULT_EXTRACT_STEP1_TAGS, EXTRACT_STEP1_TAG_MODES
+    from app.extract import DEFAULT_STEP1_TAGS, STEP1_TAG_MODES
+
+    assert EXTRACT_STEP1_TAG_MODES == STEP1_TAG_MODES and DEFAULT_EXTRACT_STEP1_TAGS == DEFAULT_STEP1_TAGS
+    assert make_settings(tmp_path).extract_step1_tags == DEFAULT_STEP1_TAGS
+    assert make_settings(tmp_path, EXTRACT_STEP1_TAGS=" Verify ").extract_step1_tags == "verify"
+    with pytest.raises(ValueError, match="EXTRACT_STEP1_TAGS"):
+        make_settings(tmp_path, EXTRACT_STEP1_TAGS="all")
+    with pytest.raises(ValueError):
+        ew.make_ollama_extractor("http://127.0.0.1:1", "gemma4:12b", load_common_graph(COMMON_GRAPH), step1_tags="x")
+
+
+def _step1_two_tags(ollama: FakeOllama, text: str) -> None:
+    # 1단계가 스타포스 강화 → 확률형 강화(맞음)와 버닝 필드 → 기간당 한도(다른 개념 이야기)를 직접 잇는다
+    ollama.extraction = {
+        "entities": [{"name": "스타포스 강화", "type": "게임시스템"}, {"name": "버닝 필드", "type": "게임시스템"}],
+        "relationships": [
+            {"source": "스타포스 강화", "target": "확률형 강화", "keywords": "확률", "description": "확률로 강화"},
+            {"source": "기간당 한도", "target": "버닝 필드", "keywords": "한도", "description": "하루 한도"},
+        ],
+    }
+    ollama.tag_content = lambda t, concept: json.dumps({"tags": []})  # 2단계는 아무것도 안 더함
+
+
+def test_worker_step1_tags_verify_keeps_only_confirmed_relations(tmp_path, ollama):
+    """EXTRACT_STEP1_TAGS=verify: 1단계 태그 관계마다 확인 호출, subject가 다른 개념이면 그 관계를 버린다."""
+    s = make_settings(tmp_path, EXTRACT_OLLAMA_URL=ollama.url, EXTRACT_STEP1_TAGS="verify")
+    text = "스타포스 강화는 확률로 별을 붙인다. 몬스터파크는 하루 7회까지 클리어할 수 있다."
+    ew.enqueue(s, COMMON_WS, "doc-a", text)
+    _step1_two_tags(ollama, text)
+    ollama.verify_content = lambda t, concept, label: json.dumps(
+        {"ok": True, "confidence": 0.95, "evidence": "하루 7회까지" if concept == "버닝 필드" else "확률로 별을",
+         "subject": "몬스터파크" if concept == "버닝 필드" else concept}, ensure_ascii=False)
+    summary = asyncio.run(ew.build_default_worker(s, [COMMON_WS]).run_window(IN_WINDOW))
+    assert summary["done"] == 1
+    calls = _verify_calls(ollama)
+    assert len(calls) == 2 and "[구조] 확률형 강화: " in calls[0]["messages"][1]["content"]
+    assert text in calls[0]["messages"][1]["content"] and '"subject"' in calls[0]["messages"][0]["content"]
+    (res,) = list((tmp_path / "rag" / COMMON_WS / ew.RESULTS_DIR).glob("*.json"))
+    out = json.loads(res.read_text(encoding="utf-8"))
+    assert [(r["source"], r["target"]) for r in out["relationships"]] == [("스타포스 강화", "확률형 강화")]
+
+
+def test_worker_step1_tags_verify_drops_unreadable_and_keep_mode_makes_no_calls(tmp_path, ollama):
+    s = make_settings(tmp_path, EXTRACT_OLLAMA_URL=ollama.url, EXTRACT_STEP1_TAGS="verify")
+    text = "스타포스 강화는 확률로 별을 붙인다. 몬스터파크는 하루 7회까지 클리어할 수 있다."
+    ew.enqueue(s, COMMON_WS, "doc-a", text)
+    _step1_two_tags(ollama, text)
+    ollama.verify_content = lambda t, concept, label: "모르겠어요"  # JSON이 아니면 확인 못 함 → 버림
+    asyncio.run(ew.build_default_worker(s, [COMMON_WS]).run_window(IN_WINDOW))
+    (res,) = list((tmp_path / "rag" / COMMON_WS / ew.RESULTS_DIR).glob("*.json"))
+    assert json.loads(res.read_text(encoding="utf-8"))["relationships"] == []
+
+    s2 = make_settings(tmp_path / "keep", EXTRACT_OLLAMA_URL=ollama.url, EXTRACT_STEP1_TAGS="keep")
+    ew.enqueue(s2, COMMON_WS, "doc-a", text)
+    n = len(_verify_calls(ollama))
+    asyncio.run(ew.build_default_worker(s2, [COMMON_WS]).run_window(IN_WINDOW))
+    assert len(_verify_calls(ollama)) == n  # keep은 확인 호출 없음
+    (res,) = list((tmp_path / "keep" / "rag" / COMMON_WS / ew.RESULTS_DIR).glob("*.json"))
+    assert len(json.loads(res.read_text(encoding="utf-8"))["relationships"]) == 2
+
+
+def test_worker_step1_tags_drop_keeps_only_step2_links(tmp_path, ollama):
+    s = make_settings(tmp_path, EXTRACT_OLLAMA_URL=ollama.url, EXTRACT_STEP1_TAGS="drop")
+    text = "스타포스 강화는 확률로 별을 붙인다. 몬스터파크는 하루 7회까지 클리어할 수 있다."
+    ew.enqueue(s, COMMON_WS, "doc-a", text)
+    _step1_two_tags(ollama, text)
+    ollama.tag_content = None  # 2단계 기본 답: 확률형 강화(0.9, 근거 = 앞 12자)
+    asyncio.run(ew.build_default_worker(s, [COMMON_WS]).run_window(IN_WINDOW))
+    assert not _verify_calls(ollama)
+    (res,) = list((tmp_path / "rag" / COMMON_WS / ew.RESULTS_DIR).glob("*.json"))
+    rels = json.loads(res.read_text(encoding="utf-8"))["relationships"]
+    # 1단계 두 관계는 버리고, 2단계가 두 개념에 더한 확률형 강화만(근거 = 2단계 답)
+    assert sorted((r["source"], r["target"]) for r in rels) == [("버닝 필드", "확률형 강화"), ("스타포스 강화", "확률형 강화")]
+    assert all(r["keywords"] == "추상구조" for r in rels)
