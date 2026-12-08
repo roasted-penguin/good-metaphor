@@ -95,6 +95,16 @@ EMBEDDING_PROVIDER=ollama .venv/bin/python -m app.seed   # 맥의 Ollama bge-m3�
 - `server/rag_storage/`는 커밋하지 않고 도커 이미지에도 넣지 않아요.
 - 서버는 `LIGHTRAG_WORKING_DIR/WORKSPACE/`에 인덱스 파일(`graph_chunk_entity_relation.graphml`, `vdb_entities.json`)이 있으면 첫 검색 때 LightRAG를 한 번 열어 써요. 없으면 `/v1/analogy`가 503("검색 인덱스가 아직 준비되지 않았어요.", 시드 명령은 `/health`의 `index.reason`)이고, 서버가 뜬 뒤 처음 시드하면 재시작 없이 잡아요. 다만 서버가 인덱스를 한 번 연 뒤에 다시 시드했다면 서버를 재시작해야 새 인덱스를 읽어요. 서버와 시드의 `EMBEDDING_*` 설정이 같아야 해요(다르면 위 503).
 
+## 후보 순위(T-183)
+
+`/v1/analogy`가 비유 LLM에 넘길 후보 3개를 고르는 방식이에요.
+
+- `RANK_MODE=context`: LightRAG hybrid 맥락의 개체 등장 순서(T-142까지). 점수는 순위로 매긴 1.0·0.9·0.8이에요.
+- `RANK_MODE=score`: LightRAG에서 개체를 넓게(`RESCORE_POOL_K`, 기본 80) 받아, 그 노드들을 인덱스와 같은 임베딩(bge-m3)으로 브라우저와 같은 점수식으로 다시 매겨요(`app/rescore.py`). 점수 = 직접 유사도 × `directWeight` + 최고 태그 유사도(− `tagPenalty`) × `tagWeight` + 별칭 가산(`aliasBoost`, 약한 별칭은 메이플 단서가 있을 때만). 값은 확장 `config/admin.json`의 `retrieval`을 그대로 읽어요(`ADMIN_CONFIG_PATH`, 도커는 compose가 읽기 전용으로 마운트). 임베딩 글(노드: 태그 설명 + 예문 + 라벨 + 사실, 태그: 설명 + 예문)도 확장 `embedItems`와 같아요. 그래프 벡터는 첫 검색 때 한 글씩 임베딩해 메모리에 둬요(약 180개, 맥 Ollama로 수 초).
+- `RESCORE_POOL=graph`면 LightRAG를 부르지 않고 공통 그래프 전체를 점수로 매겨요(비교용).
+- `QUERY_MODE=keywords`: Gemini 키워드(hl·ll)로 LightRAG를 찾아요. `QUERY_MODE=sentence`: 키워드 LLM을 부르지 않고 문장 자체를 hl·ll로 넘겨요(호버당 LLM 호출 1번).
+- 응답 `debug.rank`에 `{mode, query}`가 찍혀요. 파이썬 점수식이 확장 `retrieve()`와 같은지는 `tests/test_rescore.py`가 기준 파일(`tests/fixtures/rescore_parity.json`, 확장 `tests/unit/rescore-parity.test.mjs`가 만듦)로 확인해요. `retrieval.js` 점수식을 바꾸면 `RESCORE_PARITY_WRITE=1 node --test tests/unit/rescore-parity.test.mjs`로 다시 만들고 `rescore.py`도 같이 고쳐요.
+
 ## 추출 큐 워커(T-414, 서버에 붙임 T-161)
 
 `EXTRACT_OLLAMA_URL`이 있으면 서버(`uvicorn app.main:app`)가 뜰 때 주기 루프(`run_forever`, `EXTRACT_INTERVAL_S`마다)를 백그라운드로 돌려요. 따로 띄울 프로세스는 없어요. 아래 CLI는 큐에 넣기·상태 보기·손으로 창 한 번 돌리기용이에요.
@@ -154,3 +164,8 @@ EXTRACT_OLLAMA_URL=http://<맥 테일넷 주소>:11434 .venv/bin/python -m app.e
 | `EXTRACT_STEP1_TAGS` | `verify-all` | 태그 관계 확인(T-238). `verify-all` = 1단계가 만든 태그 관계와 2단계 연결 모두 확인 호출로 다시 묻고 맞는 것만, `verify` = 1단계 관계만 확인, `drop` = 1단계 태그 관계를 버리고 2단계만, `keep` = T-236 그대로 |
 | `EXTRACT_VERIFY_PROMPT` | `v2` | 확인 호출 프롬프트(T-238). `v2` = 레벨 달성 해금·하위 항목 subject 규칙 더함, `v1` = 처음 판 |
 | `EXTRACT_WORKSPACES` | `WORKSPACE` | 워커가 도는 워크스페이스, 쉼표 구분 |
+| `RANK_MODE` | `context` | 후보 순위. `context` = LightRAG 맥락 순서, `score` = 브라우저와 같은 점수식(T-183, 위 "후보 순위") |
+| `QUERY_MODE` | `keywords` | 검색 질의. `keywords` = Gemini 키워드, `sentence` = 문장 자체(키워드 LLM 안 부름) |
+| `RESCORE_POOL` | `lightrag` | `score`의 후보 모음. `lightrag` = LightRAG 맥락의 노드, `graph` = 공통 그래프 전체 |
+| `RESCORE_POOL_K` | `80` | `score`에서 LightRAG에 달라고 할 개체 수(`QueryParam.top_k`) |
+| `ADMIN_CONFIG_PATH` | 저장소의 `extension/config/admin.json` | 점수식 값(`retrieval`). 못 읽으면 경고하고 기본값(0.45/0.55, 감점·별칭 가산 없음). 도커는 `/data/config/admin.json` |
