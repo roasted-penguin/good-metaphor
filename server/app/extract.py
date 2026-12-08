@@ -489,3 +489,28 @@ def tag_link_additions(entity_name: str, selected: Iterable[Mapping[str, Any]],
         rels.append({"source": entity_name, "target": s["label"], "keywords": TAG_LINK_KEYWORDS,
                      "description": s.get("evidence") or ""})
     return ents, rels
+
+
+def merge_tag_links(entities: Iterable[Mapping[str, Any]], relationships: Iterable[Mapping[str, Any]],
+                    add_entities: Iterable[Mapping[str, Any]],
+                    add_relationships: Iterable[Mapping[str, Any]]) -> tuple[list[Any], list[Any], int]:
+    """1단계 결과에 2단계 추가분을 겹치지 않게 붙인다(운영 워커용). 반환: (엔티티, 관계, 새로 붙인 관계 수).
+
+    이미 있는 이름(정규화)의 엔티티는 다시 넣지 않고, 같은 두 이름 사이(방향 무시) 관계가 이미 있으면 관계도 넣지 않는다.
+    하네스(tools.ab_extract)는 원본 그대로 더해 지표를 내지만, 연결 여부(관계 있음)는 이 거름으로 바뀌지 않는다."""
+    ents, rels = list(entities), list(relationships)
+    names = {_norm_name(_get(e, "entity_name", "name")) for e in ents}
+    pairs = {frozenset((_norm_name(_get(r, "src_id", "source")), _norm_name(_get(r, "tgt_id", "target")))) for r in rels}
+    added = 0
+    for e in add_entities:
+        n = _norm_name(_get(e, "entity_name", "name"))
+        if n and n not in names:
+            names.add(n)
+            ents.append(dict(e))
+    for r in add_relationships:
+        pair = frozenset((_norm_name(_get(r, "src_id", "source")), _norm_name(_get(r, "tgt_id", "target"))))
+        if pair not in pairs:
+            pairs.add(pair)
+            rels.append(dict(r))
+            added += 1
+    return ents, rels, added
