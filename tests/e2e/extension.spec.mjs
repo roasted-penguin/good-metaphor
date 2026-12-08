@@ -2714,6 +2714,34 @@ test('제보 제외(T-118): 같은 공통 노드에 서로 다른 문장 fact �
   expect(r3.data.evidence?.nodeId).not.toBe(x);
 });
 
+// 커뮤니티 출처 줄(T-214): 근거가 sourceKind community 노드면 말풍선에 한 줄, 사이트 이름은 출처 정책에서
+const SOURCE_POLICY_DISK = JSON.parse(readFileSync(new URL('../../extension/data/common/source-policy.json', import.meta.url), 'utf8'));
+test('커뮤니티 출처 줄(T-214): 커뮤니티 노드 근거면 "커뮤니티에서 확인한 사실이에요 · 사이트", 공식 노드면 없음', async ({ context, ext }) => {
+  const r = await ext.send({ type: 'explain', sentence: '출처줄테스트 드메 장비는 아이템 드롭률과 메소 획득량을 늘려 사냥 수입을 올린다.', word: '', context: '', pageTitle: 't' });
+  const node = COMMON.nodes.find(n => n.id === r.data.evidence?.nodeId);
+  expect(node?.sourceKind, `근거 ${r.data.evidence?.nodeId}가 커뮤니티 출처 노드`).toBe('community');
+  const labels = SOURCE_POLICY_DISK.interests.maplestory.community.filter(c => node.sources.some(u => u.includes(c.host))).map(c => c.label);
+  expect(labels.length).toBeGreaterThan(0);
+  expect(r.data.evidence.sourceNote.sites).toEqual(labels);
+  expect(r.data.evidence.sourceNote.text).toBe(`커뮤니티에서 확인한 사실이에요 · ${labels.join('·')}`);
+
+  const page = await context.newPage();
+  await page.goto('http://127.0.0.1:8766/');
+  // 다른 테스트의 배치에 영향을 주지 않게 테스트 페이지 맨 위에만 문단을 끼운다
+  await page.evaluate(s => { const p = document.createElement('p'); p.id = 'p12'; p.textContent = s; document.body.prepend(p); }, '출처줄테스트 드메 장비는 아이템 드롭률과 메소 획득량을 늘려 사냥 수입을 올린다.');
+  await altHover(page, '#p12');
+  await expect.poll(() => tooltip(page)).toContain(r.data.evidence.sourceNote.text);
+  // 메이플 테마(툴팁풍)에서도 줄 색이 테마 변수로 칠해진다
+  const color = await page.evaluate(() => getComputedStyle(document.getElementById('good-metaphor-host').shadowRoot.querySelector('.srcnote')).color);
+  expect(color).not.toBe('rgb(0, 0, 0)');
+
+  // 공식만인 노드 근거(#p1 변동금리)는 줄이 없다
+  const off = await ext.send({ type: 'explain', sentence: '변동금리 대출은 기준금리가 오르면 매달 내는 이자도 함께 늘어난다.', word: '', context: '', pageTitle: 't' });
+  const offNode = COMMON.nodes.find(n => n.id === off.data.evidence?.nodeId);
+  expect(offNode?.sourceKind, `근거 ${off.data.evidence?.nodeId}는 공식 출처 노드`).toBeUndefined();
+  expect(off.data.evidence.sourceNote).toBeUndefined();
+});
+
 serverTest('제보 제외(T-118): 서버 결과 근거가 제보 제외 노드면 로컬로 대체(reason reported)', async ({ ext }) => {
   const q = { sentence: '서버정상 제보 제외 확인 문장이에요.', word: '', context: '', pageTitle: 't', noCache: true };
   const r1 = await ext.send({ type: 'explain', ...q });
