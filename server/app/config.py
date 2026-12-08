@@ -36,6 +36,9 @@ DEFAULT_EXTRACT_CLOUD_DAILY_CAP = 50
 # 클라우드 추출(Gemini) 요청 타임아웃(초, T-162). 호버 GeminiLLM 기본값(30초)과 따로
 DEFAULT_EXTRACT_CLOUD_TIMEOUT_S = 120.0
 EXTRACT_FALLBACKS = ("none", "cloud")
+# 맥 추출 단계(T-233). two = 추출 + 게임시스템마다 태그 연결(밤 시간창 실측으로 관문 통과, 기본), one = 추출 한 번(옛 방식)
+EXTRACT_STEPS = ("one", "two")
+DEFAULT_EXTRACT_STEPS = "two"
 
 
 def _parse_origins(raw: str | None) -> tuple[str, ...]:
@@ -153,6 +156,8 @@ class Settings:
     extract_fallback: str = "none"
     extract_cloud_daily_cap: int = DEFAULT_EXTRACT_CLOUD_DAILY_CAP
     extract_cloud_timeout_s: float = DEFAULT_EXTRACT_CLOUD_TIMEOUT_S
+    # one | two(T-233). 맥 Ollama 추출에만 적용(클라우드 대체는 한 번 추출 그대로)
+    extract_steps: str = DEFAULT_EXTRACT_STEPS
     # 워커가 도는 워크스페이스들. 비우면 (workspace,)
     extract_workspaces: tuple[str, ...] = ()
 
@@ -163,6 +168,8 @@ class Settings:
         validate_workspace(self.workspace)
         if self.extract_fallback not in EXTRACT_FALLBACKS:
             raise ValueError(f"EXTRACT_FALLBACK은 none 또는 cloud만 돼요: {self.extract_fallback!r}")
+        if self.extract_steps not in EXTRACT_STEPS:
+            raise ValueError(f"EXTRACT_STEPS는 one 또는 two만 돼요: {self.extract_steps!r}")
         if not self.extract_workspaces:
             object.__setattr__(self, "extract_workspaces", (self.workspace,))
         for ws in self.extract_workspaces:
@@ -209,5 +216,6 @@ class Settings:
             extract_fallback=(env.get("EXTRACT_FALLBACK") or "none").strip().lower(),
             extract_cloud_daily_cap=int(env.get("EXTRACT_CLOUD_DAILY_CAP") or DEFAULT_EXTRACT_CLOUD_DAILY_CAP),
             extract_cloud_timeout_s=float(env.get("EXTRACT_CLOUD_TIMEOUT_S") or DEFAULT_EXTRACT_CLOUD_TIMEOUT_S),
+            extract_steps=(env.get("EXTRACT_STEPS") or DEFAULT_EXTRACT_STEPS).strip().lower(),
             extract_workspaces=_parse_origins(env.get("EXTRACT_WORKSPACES")),
         )

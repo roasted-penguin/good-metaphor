@@ -13,6 +13,7 @@ from app.extract import (
     controlled_vocabulary,
     example_bodies,
     filter_example_copies,
+    merge_tag_links,
     parse_tag_links,
     select_tag_links,
     tag_link_additions,
@@ -149,3 +150,15 @@ def test_tag_link_additions_make_abstract_entities_and_relations(graph):
     assert ents[0]["name"] == "확률형 강화" and ents[0]["type"] == TAG_ENTITY_TYPE and ents[0]["description"]
     assert rels == [{"source": "스타포스 강화", "target": "확률형 강화", "keywords": "추상구조", "description": "확률"}]
     assert json.dumps(rels, ensure_ascii=False)  # 운영 결과 파일에 그대로 쓸 수 있는 모양
+
+
+def test_merge_tag_links_skips_existing_entities_and_pairs():
+    ents = [{"name": "스타포스 강화", "type": "게임시스템"}, {"name": "확률형 강화", "type": TAG_ENTITY_TYPE}]
+    rels = [{"source": "확률형 강화", "target": "스타포스 강화", "description": "1단계"}]  # 방향 반대여도 같은 짝
+    add_e = [{"name": "확률형 강화", "type": TAG_ENTITY_TYPE}, {"name": "단계별 비용 증가", "type": TAG_ENTITY_TYPE}]
+    add_r = [{"source": "스타포스 강화", "target": "확률형 강화", "description": "근거"},
+             {"source": "스타포스 강화", "target": "단계별 비용 증가", "description": "근거"}]
+    out_e, out_r, added = merge_tag_links(ents, rels, add_e, add_r)
+    assert [e["name"] for e in out_e] == ["스타포스 강화", "확률형 강화", "단계별 비용 증가"]
+    assert [r["target"] for r in out_r] == ["스타포스 강화", "단계별 비용 증가"] and added == 1
+    assert len(ents) == 2 and len(rels) == 1  # 입력은 그대로

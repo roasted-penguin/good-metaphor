@@ -11,7 +11,7 @@
 - 청크당 시간(초), 최대 메모리(Ollama /api/ps size와 ollama 프로세스 RSS 합)
 - T-412에서 넘어온 확인 거리: Other·목록 밖 유형 비율, 예시 엔티티 베끼기, 시드 이름 사용, 프롬프트 토큰
 
-요청 본문·system 프롬프트·파서·후처리는 운영 워커(app.extract_worker)와 같은 함수를 쓴다(운영 동작 그대로).
+요청 본문·system 프롬프트·파서·후처리는 운영 워커(app.extract_worker)와 같은 함수를 쓴다(운영 동작 그대로). 운영 워커 기본은 2단계(EXTRACT_STEPS=two, T-233 판정).
 Ollama 설정·launchd는 건드리지 않는다. 모델을 바꿀 때만 keep_alive 0으로 내린다(16GB 맥, 한 번에 모델 하나).
 
 실행(server/에서):
