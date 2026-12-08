@@ -39,16 +39,18 @@ def _free_port() -> int:
 
 
 def fake_tag_reply(fake: "FakeOllama", user: str) -> str:
-    """2단계 기본 답: 확률형 강화(0.9, 근거 = 청크 앞 12자) + 단계별 비용 증가(0.4, 낮은 확신) + 목록 밖 라벨."""
+    """2단계 기본 답: 확률형 강화(0.9, 근거 = 청크 앞 12자) + 단계별 비용 증가(0.4, 낮은 확신) + 목록 밖 라벨.
+    subject는 물은 개념 이름(운영 기본 v2 프롬프트가 subject를 확인한다, T-236)."""
     text = user.split("[입력]\n", 1)[1].split("\n\n[개념]", 1)[0]
     concept = user.split("[개념] ", 1)[1].split("\n", 1)[0]
     if fake.tag_content is not None:
         return fake.tag_content(text, concept)
     ev = text[:12]
+    name = concept.split(" (", 1)[0]
     return json.dumps({"tags": [
-        {"label": "확률형 강화", "confidence": 0.9, "evidence": ev},
-        {"label": "단계별 비용 증가", "confidence": 0.4, "evidence": ev},
-        {"label": "목록밖구조", "confidence": 0.95, "evidence": ev},
+        {"label": "확률형 강화", "confidence": 0.9, "evidence": ev, "subject": name},
+        {"label": "단계별 비용 증가", "confidence": 0.4, "evidence": ev, "subject": name},
+        {"label": "목록밖구조", "confidence": 0.95, "evidence": ev, "subject": name},
     ]}, ensure_ascii=False)
 
 
@@ -1217,6 +1219,34 @@ def _tag_calls(fake: FakeOllama) -> list[dict]:
     return [c for c in fake.chat_calls if c["messages"][0]["content"].startswith(TAG_LINK_MARK)]
 
 
+def test_extract_tag_prompt_setting_defaults_to_v2_and_validates(tmp_path):
+    """T-236: 운영 2단계 프롬프트 기본 v2, EXTRACT_TAG_PROMPT=v1로 끈다. 설정 목록·기본은 app.extract와 같다."""
+    from app.config import DEFAULT_EXTRACT_TAG_PROMPT, EXTRACT_TAG_PROMPTS
+    from app.extract import DEFAULT_TAG_PROMPT, TAG_PROMPT_VARIANTS
+
+    assert EXTRACT_TAG_PROMPTS == TAG_PROMPT_VARIANTS and DEFAULT_EXTRACT_TAG_PROMPT == DEFAULT_TAG_PROMPT == "v2"
+    assert make_settings(tmp_path).extract_tag_prompt == "v2"
+    assert make_settings(tmp_path, EXTRACT_TAG_PROMPT=" V1 ").extract_tag_prompt == "v1"
+    with pytest.raises(ValueError, match="EXTRACT_TAG_PROMPT"):
+        make_settings(tmp_path, EXTRACT_TAG_PROMPT="v3")
+
+
+def test_default_worker_tag_prompt_v1_ignores_subject(tmp_path, ollama):
+    """EXTRACT_TAG_PROMPT=v1이면 T-233 그대로: system에 subject 규칙이 없고, 다른 개념 subject 답도 쓴다."""
+    s = make_settings(tmp_path, EXTRACT_OLLAMA_URL=ollama.url, EXTRACT_TAG_PROMPT="v1")
+    text = "스타포스 강화는 메소를 내고 확률로 별을 붙인다."
+    ew.enqueue(s, COMMON_WS, "doc-a", text)
+    ollama.extraction = {"entities": [{"name": "스타포스 강화", "type": "게임시스템"}], "relationships": []}
+    ollama.tag_content = lambda t, concept: json.dumps({"tags": [
+        {"label": "확률형 강화", "confidence": 0.9, "evidence": t[:12], "subject": "다른 개념"}]}, ensure_ascii=False)
+    asyncio.run(ew.build_default_worker(s, [COMMON_WS]).run_window(IN_WINDOW))
+    (call,) = _tag_calls(ollama)
+    assert "subject" not in call["messages"][0]["content"]
+    (res,) = list((tmp_path / "rag" / COMMON_WS / ew.RESULTS_DIR).glob("*.json"))
+    out = json.loads(res.read_text(encoding="utf-8"))
+    assert [r["target"] for r in out["relationships"]] == ["확률형 강화"]
+
+
 def test_extract_steps_setting_defaults_to_two_and_validates(tmp_path):
     assert make_settings(tmp_path).extract_steps == "two"
     assert make_settings(tmp_path, EXTRACT_STEPS=" One ").extract_steps == "one"
@@ -1287,6 +1317,30 @@ def test_two_step_drops_example_copies_before_asking(tmp_path, ollama):
     _, ents, rels = ins.calls[0]
     assert "결정석" not in [e["name"] for e in ents]
     assert all("결정석" not in (r["source"], r["target"]) for r in rels)
+
+
+def test_two_step_tag_prompt_v2_keeps_only_answers_about_the_concept(tmp_path, ollama):
+    """tag_prompt="v2"(T-236): system에 subject 규칙, 답의 subject가 물은 개념(이름·별칭)과 맞는 것만 더한다."""
+    s = make_settings(tmp_path)
+    text = "버닝 필드는 버닝 단계가 높을수록 추가 경험치가 늘어난다. 몬파는 하루 7회까지 클리어할 수 있다."
+    ew.enqueue(s, COMMON_WS, "doc-a", text)
+    ollama.extraction = {"entities": [{"name": "몬파", "type": "게임시스템", "description": "던전."}],
+                         "relationships": []}
+    ollama.tag_content = lambda t, concept: json.dumps({"tags": [
+        {"label": "한시적 배율 효과", "confidence": 0.95, "evidence": "버닝 단계가 높을수록", "subject": "버닝 필드"},
+        {"label": "기간당 한도", "confidence": 0.9, "evidence": "하루 7회까지", "subject": "몬스터파크"},
+    ]}, ensure_ascii=False)
+    ins = Inserted()
+    graph = load_common_graph(COMMON_GRAPH)
+    worker = ew.ExtractWorker(s, [COMMON_WS], insert=ins, ollama_url=ollama.url,
+                              extractor=ew.make_ollama_extractor(ollama.url, "gemma4:12b", graph, steps="two",
+                                                                 tag_prompt="v2"))
+    asyncio.run(worker.run_window(IN_WINDOW))
+    (call,) = _tag_calls(ollama)
+    assert '"subject"' in call["messages"][0]["content"]
+    _, ents, rels = ins.calls[0]
+    # 다른 개념(버닝 필드) 이야기는 버리고, 별칭(몬파)으로 물은 개념의 라벨(몬스터파크) 답은 쓴다
+    assert [(r["source"], r["target"]) for r in rels] == [("몬파", "기간당 한도")]
 
 
 def test_two_step_bad_tag_reply_skips_concept_but_chunk_is_done(tmp_path, ollama):

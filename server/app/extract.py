@@ -16,6 +16,7 @@ lightrag-hku 1.5.7 기준(설치된 소스로 확인).
 from __future__ import annotations
 
 import json
+import re
 from contextlib import contextmanager
 from typing import Any, Iterable, Iterator, Mapping
 
@@ -372,20 +373,62 @@ TAG_LINK_MAX = 2  # 개념당 태그 수 상한(v2 관계 규칙의 "1~2개"와 
 TAG_LINK_MARK = "[태그 연결]"  # system 프롬프트 첫머리 표지(테스트 가짜 Ollama가 이걸로 2단계 요청을 알아본다)
 TAG_LINK_KEYWORDS = "추상구조"
 
+# 2단계 프롬프트 판본(T-236). v1 = T-233 그대로. v2(운영 기본) = 근거 구절이 "그 개념 자체"의 규칙이어야 한다는
+# 규칙 + 답마다 subject(근거 구절이 규칙을 말하는 대상 이름)를 받아, subject가 물은 개념(이름·별칭)과 맞을 때만 쓴다.
+# T-233 원답은 같은 근거 구절을 여러 개념에 붙였다(guide-456: 한 구절로 네 개념에 "한시적 배율 효과"). 원답에는
+# 구절이 누구 이야기인지 정보가 없어 오프라인 규칙(구절 주인 하나·개념 이름 근접)으로는 관문을 지키며 거를 수 없었다.
+# 밤 실측(2026-12-09, tools.ab_extract --steps two --tag-prompt v2 --reuse-step1): 2단계가 더한 연결의 손 판정
+# 정밀도 54% → 76%, 메인 판정("틀린 태그 연결은 없는 연결보다 나쁨")으로 운영 기본을 v2로. EXTRACT_TAG_PROMPT=v1이면 끈다.
+TAG_PROMPT_VARIANTS = ("v1", "v2")
+DEFAULT_TAG_PROMPT = "v2"
 
-def tag_link_system_prompt(graph: Mapping[str, Any]) -> str:
-    """2단계 system 프롬프트: 개념 하나 → 맞는 통제 어휘 라벨 0~2개(JSON)."""
+
+def tag_link_system_prompt(graph: Mapping[str, Any], variant: str = DEFAULT_TAG_PROMPT) -> str:
+    """2단계 system 프롬프트: 개념 하나 → 맞는 통제 어휘 라벨 0~2개(JSON). variant는 TAG_PROMPT_VARIANTS."""
+    if variant not in TAG_PROMPT_VARIANTS:
+        raise ValueError(f"태그 연결 프롬프트 판본은 {', '.join(TAG_PROMPT_VARIANTS)} 중 하나예요: {variant!r}")
+    v2 = variant == "v2"
     return "\n".join([
         f"{TAG_LINK_MARK} 너는 메이플스토리 문서의 게임 개념 하나가 아래 [통제 어휘] 구조 중 무엇과 맞는지 고른다.",
         "근거는 [입력] 글뿐이다. 입력이 그 개념의 규칙·조건·비용·제한을 직접 말할 때만 고른다. 게임 지식으로 짐작하지 않는다.",
+        *([
+            "근거 구절은 [개념] 자체의 규칙을 말해야 한다. 같은 글에 나온 다른 콘텐츠·아이템·시스템의 규칙이면 고르지 않는다.",
+            "[입력]이 [개념]을 이름만 나열하고 규칙을 말하지 않으면 빈 목록을 낸다.",
+        ] if v2 else []),
         f"라벨은 목록에 있는 글자 그대로 쓰고 0~{TAG_LINK_MAX}개만 고른다. 맞는 것이 없으면 빈 목록을 낸다.",
         "confidence는 0~1 사이 숫자(입력이 그 구조를 분명히 말하면 0.9 이상, 짐작이면 0.5 이하).",
         "evidence는 그렇게 판단한 입력 구절을 한 글자도 바꾸지 않고 옮긴다(60자 이내).",
-        'JSON 객체 하나만 출력한다: {"tags": [{"label": "...", "confidence": 0.0, "evidence": "..."}]}',
+        *([
+            "subject는 그 evidence 구절이 규칙을 말하는 대상의 이름을 입력에 쓰인 글자 그대로 쓴다. [개념]이 아니면 그 답을 내지 않는다.",
+            'JSON 객체 하나만 출력한다: {"tags": [{"label": "...", "confidence": 0.0, "evidence": "...", "subject": "..."}]}',
+        ] if v2 else [
+            'JSON 객체 하나만 출력한다: {"tags": [{"label": "...", "confidence": 0.0, "evidence": "..."}]}',
+        ]),
         "",
         "[통제 어휘]",
         *tag_lines(graph.get("tags", [])),
     ])
+
+
+def concept_names(name: str, graph: Mapping[str, Any]) -> list[str]:
+    """물은 개념의 이름들: 그 이름 + (공통 그래프 노드 라벨·별칭과 공백 무시로 같으면) 그 노드의 라벨·별칭.
+
+    v2 subject 확인에 쓴다. 그래프에 없는 개념은 이름 하나."""
+    key = _flat(_norm_name(name))
+    out = [str(name)]
+    for n in graph.get("nodes", []):
+        names = [n.get("label")] + list(n.get("aliases") or [])
+        if any(_flat(_norm_name(x)) == key for x in names if x):
+            out += [str(x) for x in names if x and str(x) not in out]
+    return out
+
+
+def subject_matches(subject: Any, names: Iterable[str]) -> bool:
+    """subject(공백 무시)가 개념 이름 중 하나를 품거나 그 안에 들면 맞음. 빈 subject는 안 맞음."""
+    s = _flat(_norm_name(subject))
+    if not s:
+        return False
+    return any(n and (n in s or s in n) for n in (_flat(_norm_name(x)) for x in names))
 
 
 def tag_link_user(text: str, entity: Mapping[str, Any]) -> str:
@@ -419,12 +462,15 @@ def tag_link_targets(entities: Iterable[Mapping[str, Any]],
 def parse_tag_links(content: str) -> list[dict[str, Any]]:
     """2단계 응답 → [{"label", "confidence", "evidence"}](모양만 맞춘 원본, 거르기 전). JSON이 아니면 ValueError.
 
-    {"tags": [...]} 말고 맨 배열이나 {"labels": [...]}도 받는다. confidence가 숫자가 아니면 0으로 본다."""
+    {"tags": [...]} 말고 맨 배열이나 {"labels": [...]}도 받는다. confidence가 숫자가 아니면 0으로 본다.
+    코드 펜스(```json ... ```)가 있으면 그 안부터 읽는다. 답에 subject(v2)가 있으면 함께 넘긴다."""
     s = (content or "").strip()
     data: Any = None
-    fence_start, fence_end = s.find("{"), s.rfind("}")
-    for cand in (s, s[s.find("["):s.rfind("]") + 1] if "[" in s else "",
-                 s[fence_start:fence_end + 1] if 0 <= fence_start < fence_end else ""):
+    # 코드 펜스 안을 먼저 읽는다(T-236): 펜스 뒤에 대괄호·중괄호가 든 설명을 붙인 답(patch-806 퀵패스)도 그대로 읽게
+    fenced = [m.strip() for m in re.findall(r"```(?:json|JSON)?\s*(.*?)```", s, flags=re.S)]
+    brace_start, brace_end = s.find("{"), s.rfind("}")
+    for cand in (*fenced, s, s[s.find("["):s.rfind("]") + 1] if "[" in s else "",
+                 s[brace_start:brace_end + 1] if 0 <= brace_start < brace_end else ""):
         if not cand:
             continue
         try:
@@ -447,20 +493,27 @@ def parse_tag_links(content: str) -> list[dict[str, Any]]:
             conf = float(it.get("confidence"))
         except (TypeError, ValueError):
             conf = 0.0
-        out.append({"label": str(it.get("label") or "").strip(), "confidence": conf,
-                    "evidence": str(it.get("evidence") or "").strip()})
+        item = {"label": str(it.get("label") or "").strip(), "confidence": conf,
+                "evidence": str(it.get("evidence") or "").strip()}
+        if "subject" in it:  # v2 프롬프트 답에만 있다
+            item["subject"] = str(it.get("subject") or "").strip()
+        out.append(item)
     return out
 
 
 def select_tag_links(items: Iterable[Mapping[str, Any]], text: str, vocabulary: Iterable[str],
                      threshold: float = TAG_LINK_THRESHOLD, max_tags: int = TAG_LINK_MAX,
-                     require_evidence: bool = True) -> tuple[list[dict[str, Any]], dict[str, int]]:
+                     require_evidence: bool = True,
+                     subject_names: Iterable[str] | None = None) -> tuple[list[dict[str, Any]], dict[str, int]]:
     """parse_tag_links 결과에서 쓸 것만: 통제 어휘 라벨(규칙 9) · confidence ≥ threshold ·
-    (require_evidence면) evidence가 입력 글에 공백 무시 그대로 있음. 같은 라벨은 한 번, confidence 높은 순 max_tags개.
+    (require_evidence면) evidence가 입력 글에 공백 무시 그대로 있음 ·
+    (subject_names를 주면, v2 프롬프트) 답의 subject가 그 개념 이름(concept_names)과 맞음(subject_matches).
+    같은 라벨은 한 번, confidence 높은 순 max_tags개.
     반환: (고른 것 [{"label"(통제 어휘 원래 글자), "confidence", "evidence"}], 버린 이유별 수)."""
     labels = {_flat(_norm_name(v)): v for v in vocabulary}
     flat_text = _flat(text)
-    why = {"outside": 0, "low": 0, "evidence": 0, "dup": 0, "over": 0}
+    names = list(subject_names) if subject_names is not None else None
+    why = {"outside": 0, "low": 0, "evidence": 0, "subject": 0, "dup": 0, "over": 0}
     ok: list[dict[str, Any]] = []
     for it in sorted(items, key=lambda x: -float(x.get("confidence") or 0)):
         label = labels.get(_flat(_norm_name(it.get("label"))))
@@ -470,6 +523,8 @@ def select_tag_links(items: Iterable[Mapping[str, Any]], text: str, vocabulary: 
             why["low"] += 1
         elif require_evidence and (not _flat(it.get("evidence")) or _flat(it.get("evidence")) not in flat_text):
             why["evidence"] += 1
+        elif names is not None and not subject_matches(it.get("subject"), names):
+            why["subject"] += 1
         elif any(x["label"] == label for x in ok):
             why["dup"] += 1
         elif len(ok) >= max_tags:

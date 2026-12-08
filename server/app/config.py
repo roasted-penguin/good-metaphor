@@ -39,6 +39,9 @@ EXTRACT_FALLBACKS = ("none", "cloud")
 # 맥 추출 단계(T-233). two = 추출 + 게임시스템마다 태그 연결(밤 시간창 실측으로 관문 통과, 기본), one = 추출 한 번(옛 방식)
 EXTRACT_STEPS = ("one", "two")
 DEFAULT_EXTRACT_STEPS = "two"
+# 2단계 태그 연결 프롬프트 판본(T-236). app.extract.TAG_PROMPT_VARIANTS·DEFAULT_TAG_PROMPT와 같아야 한다(테스트가 확인)
+EXTRACT_TAG_PROMPTS = ("v1", "v2")
+DEFAULT_EXTRACT_TAG_PROMPT = "v2"
 
 
 def _parse_origins(raw: str | None) -> tuple[str, ...]:
@@ -158,6 +161,8 @@ class Settings:
     extract_cloud_timeout_s: float = DEFAULT_EXTRACT_CLOUD_TIMEOUT_S
     # one | two(T-233). 맥 Ollama 추출에만 적용(클라우드 대체는 한 번 추출 그대로)
     extract_steps: str = DEFAULT_EXTRACT_STEPS
+    # v1 | v2(T-236). 2단계일 때만 쓴다. v2 = 답의 subject가 물은 개념과 맞을 때만 태그 연결
+    extract_tag_prompt: str = DEFAULT_EXTRACT_TAG_PROMPT
     # 워커가 도는 워크스페이스들. 비우면 (workspace,)
     extract_workspaces: tuple[str, ...] = ()
 
@@ -170,6 +175,8 @@ class Settings:
             raise ValueError(f"EXTRACT_FALLBACK은 none 또는 cloud만 돼요: {self.extract_fallback!r}")
         if self.extract_steps not in EXTRACT_STEPS:
             raise ValueError(f"EXTRACT_STEPS는 one 또는 two만 돼요: {self.extract_steps!r}")
+        if self.extract_tag_prompt not in EXTRACT_TAG_PROMPTS:
+            raise ValueError(f"EXTRACT_TAG_PROMPT는 v1 또는 v2만 돼요: {self.extract_tag_prompt!r}")
         if not self.extract_workspaces:
             object.__setattr__(self, "extract_workspaces", (self.workspace,))
         for ws in self.extract_workspaces:
@@ -217,5 +224,6 @@ class Settings:
             extract_cloud_daily_cap=int(env.get("EXTRACT_CLOUD_DAILY_CAP") or DEFAULT_EXTRACT_CLOUD_DAILY_CAP),
             extract_cloud_timeout_s=float(env.get("EXTRACT_CLOUD_TIMEOUT_S") or DEFAULT_EXTRACT_CLOUD_TIMEOUT_S),
             extract_steps=(env.get("EXTRACT_STEPS") or DEFAULT_EXTRACT_STEPS).strip().lower(),
+            extract_tag_prompt=(env.get("EXTRACT_TAG_PROMPT") or DEFAULT_EXTRACT_TAG_PROMPT).strip().lower(),
             extract_workspaces=_parse_origins(env.get("EXTRACT_WORKSPACES")),
         )

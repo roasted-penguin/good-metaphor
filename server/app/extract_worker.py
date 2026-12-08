@@ -48,8 +48,8 @@ import httpx
 from app import seedmeta
 from app.config import DEFAULT_EXTRACT_STEPS, EXTRACT_STEPS, Settings
 from app.extract import (
-    DEFAULT_PROMPT, TAG_LINK_THRESHOLD, build_extraction_config, filter_example_copies, filter_extraction,
-    merge_tag_links, parse_tag_links, select_tag_links, tag_link_additions, tag_link_system_prompt,
+    DEFAULT_PROMPT, DEFAULT_TAG_PROMPT, TAG_LINK_THRESHOLD, build_extraction_config, concept_names,
+    filter_example_copies, filter_extraction, merge_tag_links, parse_tag_links, select_tag_links, tag_link_additions, tag_link_system_prompt,
     tag_link_targets, tag_link_user,
 )
 
@@ -608,14 +608,15 @@ def make_ollama_chat(ollama_url: str, model: str, system: str, think: bool = Fal
 
 def make_ollama_extractor(ollama_url: str, model: str, graph: Mapping[str, Any], think: bool = False,
                           timeout: float = EXTRACT_TIMEOUT_S, steps: str = DEFAULT_EXTRACT_STEPS,
-                          threshold: float = TAG_LINK_THRESHOLD) -> Extractor:
+                          threshold: float = TAG_LINK_THRESHOLD, tag_prompt: str = DEFAULT_TAG_PROMPT) -> Extractor:
     """맥 Ollama `/api/chat`(JSON 모드, 스트리밍 끔)으로 청크 하나를 추출하는 함수.
 
     steps="two"(기본, T-233): 1단계 추출 → 예시 베낌 거름(filter_example_copies) → 게임시스템 개념마다
     (tag_link_targets) 2단계 태그 연결 호출 → select_tag_links(threshold, 근거 구절 확인, 통제 어휘만) →
     겹치지 않게 더함(merge_tag_links). A/B 하네스(tools.ab_extract --steps two)와 같은 함수들이다.
     2단계 응답이 JSON이 아니면 그 개념만 연결 없이 넘어간다(청크 실패 아님). 2단계 연결 끊김·4xx는 1단계와 같이
-    워커 예외로 올라가 청크 실패·창 멈춤이 된다."""
+    워커 예외로 올라가 청크 실패·창 멈춤이 된다.
+    tag_prompt="v2"(T-236, 기본)면 2단계 답의 subject가 물은 개념 이름·별칭과 맞을 때만 쓴다. "v1"이면 T-233 그대로."""
     if steps not in EXTRACT_STEPS:
         raise ValueError(f"steps는 {', '.join(EXTRACT_STEPS)} 중 하나여야 해요: {steps!r}")
     chat = make_ollama_chat(ollama_url, model, extraction_system_prompt(graph), think, timeout)
@@ -626,7 +627,7 @@ def make_ollama_extractor(ollama_url: str, model: str, graph: Mapping[str, Any],
 
         return extract_one
 
-    tag_chat = make_ollama_chat(ollama_url, model, tag_link_system_prompt(graph), think, timeout)
+    tag_chat = make_ollama_chat(ollama_url, model, tag_link_system_prompt(graph, tag_prompt), think, timeout)
     vocabulary = build_extraction_config(graph)["vocabulary"]
 
     async def extract_two(text: str) -> tuple[list[Any], list[Any]]:
@@ -644,7 +645,8 @@ def make_ollama_extractor(ollama_url: str, model: str, graph: Mapping[str, Any],
             except ValueError:
                 log.info("추출: '%s' 태그 연결 응답이 JSON이 아니라 건너뛰어요.", ent["name"])
                 continue
-            picked, _ = select_tag_links(items, text, vocabulary, threshold)
+            names = concept_names(ent["name"], graph) if tag_prompt == "v2" else None
+            picked, _ = select_tag_links(items, text, vocabulary, threshold, subject_names=names)
             e2, r2 = tag_link_additions(ent["name"], picked, graph)
             add_e += e2
             add_r += r2
@@ -964,7 +966,7 @@ def build_default_worker(settings: Settings, workspaces: Iterable[str] | None = 
     return ExtractWorker(
         settings, list(settings.extract_workspaces if workspaces is None else workspaces),
         extractor=make_ollama_extractor(settings.extract_ollama_url, settings.extract_model, graph,
-                                        steps=settings.extract_steps),
+                                        steps=settings.extract_steps, tag_prompt=settings.extract_tag_prompt),
         insert=make_result_writer(settings),
         cloud_extractor=_default_cloud(settings, graph),
         vocabulary=build_extraction_config(graph)["vocabulary"],
