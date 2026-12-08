@@ -83,13 +83,17 @@ def test_chunk_metrics_relationship_direction_and_type_normalized(vocab):
 
 
 def _row(game, linked, ents=4, rels=2, secs=10.0, other=0, outside=0, raw=4, copied=(), systems=None,
-         linked_sys=None, gp=0, ga=0, json_mode=None):
-    """systems·linked_sys를 안 주면 게임 개념이 모두 게임시스템인 청크로 본다."""
+         linked_sys=None, gp=0, ga=0, json_mode=None, ok=None, bad=0, unjudged=0, correct_sys=None):
+    """systems·linked_sys를 안 주면 게임 개념이 모두 게임시스템인 청크로 본다.
+    손 판정(T-236)을 안 주면 연결이 모두 맞음으로 판정된 청크(ok = 연결 수, 맞는 시스템 = 연결된 시스템)."""
+    linked_sys = linked if linked_sys is None else linked_sys
     return {"seconds": secs, "promptTokens": 3000, "outputTokens": 500, "jsonMode": json_mode, "metrics": {
+        "pairOk": linked if ok is None else ok, "pairBad": bad, "pairUnjudged": unjudged,
+        "correctSystems": linked_sys if correct_sys is None else correct_sys,
         "entities": ents, "relationships": rels, "rawEntities": raw, "rawRelationships": rels,
         "typeOther": other, "typeOutside": outside, "dropped": 0, "gameEntities": game,
         "linkedGame": linked, "gameSystems": game if systems is None else systems,
-        "linkedSystems": linked if linked_sys is None else linked_sys, "graphPairs": gp, "graphAgree": ga,
+        "linkedSystems": linked_sys, "graphPairs": gp, "graphAgree": ga,
         "tags": 1, "copiedExamples": list(copied), "ungroundedGame": 0, "seedNameHits": []}}
 
 
@@ -113,26 +117,43 @@ def test_passes_and_choose_default():
     assert ab.passes(good) and not ab.passes(low_link) and not ab.passes(fails)
     assert ab.passes(ab.summarize([_row(10, 7)] * 19 + [{"seconds": 1, "error": "x"}]))  # 경계: 5%·70%
     assert ab.gate_misses(good) == [] and ab.gate_misses(fails) == ["파싱"]
+    assert ab.gate_misses(low_link) == ["맞는 연결"]
     assert ab.choose_default({"a": slow_good, "b": good, "c": low_link}) == "b"  # 연결률 같으면 빠른 쪽
     assert ab.choose_default({"c": low_link, "d": fails}) is None
 
 
+def test_gate_needs_precision_and_counts_only_correct_links():
+    """T-236 관문: 손 판정 정밀도 ≥ 80%(미판정 0), 맞는 연결률 ≥ 70%. 틀린 연결은 연결률에 들어가지 않는다."""
+    # 시스템 10개 모두 연결(옛 관문 100%)이지만 맞는 건 6개 → 정밀도 60%·맞는 연결률 60%
+    s = ab.summarize([_row(10, 10, ok=6, bad=4, correct_sys=6)] * 20)
+    assert s["systemLinkRate"] == 1.0 and s["precision"] == pytest.approx(0.6) and s["correctLinkRate"] == 0.6
+    assert ab.gate_misses(s) == ["정밀도", "맞는 연결"]
+    # 정밀도 경계 80%(8/10)·맞는 연결 70%면 통과
+    s = ab.summarize([_row(10, 10, ok=8, bad=2, correct_sys=7)] * 20)
+    assert ab.passes(s)
+    # 미판정 연결이 하나라도 남으면 판정하지 않는다(미달로 표시)
+    s = ab.summarize([_row(10, 8, unjudged=1)] + [_row(10, 8)] * 19)
+    assert ab.gate_misses(s) == ["미판정"]
+    # 판정이 하나도 없으면(손 판정 파일 밖 조합) 미판정
+    assert "미판정" in ab.gate_misses(ab.summarize([_row(10, 8, ok=0, correct_sys=0)] * 20))
+
+
 def test_gate_uses_system_link_rate_not_all_entities():
-    """T-209 관문: 분모는 게임시스템만. 아이템·지역 나열이 많아도 시스템이 이어져 있으면 통과."""
+    """분모는 게임시스템만(T-209부터). 아이템·지역 나열이 많아도 시스템이 맞게 이어져 있으면 통과."""
     # 청크마다 게임 개념 10개(시스템 2 + 아이템·지역 8), 시스템 2개 모두 연결 → 전체 20%, 시스템 100%
     s = ab.summarize([_row(10, 2, systems=2, linked_sys=2)] * 20)
     assert s["linkRate"] == pytest.approx(0.2) and s["systemLinkRate"] == 1.0
     assert ab.passes(s)
     # 반대로 아이템만 잔뜩 잇고 시스템은 안 이으면 전체 연결률이 높아도 미달
     s = ab.summarize([_row(10, 8, systems=2, linked_sys=0)] * 20)
-    assert s["linkRate"] == pytest.approx(0.8) and not ab.passes(s) and ab.gate_misses(s) == ["시스템 연결"]
+    assert s["linkRate"] == pytest.approx(0.8) and not ab.passes(s) and ab.gate_misses(s) == ["맞는 연결"]
 
 
 def test_gate_requires_chunk_coverage():
-    """시스템을 거의 안 뽑아 비율만 높은 조합을 막는다: 태그 연결 청크가 80% 미만이면 미달."""
+    """시스템을 거의 안 뽑아 비율만 높은 조합을 막는다: 맞는 연결 청크가 80% 미만이면 미달."""
     rows = [_row(3, 1, systems=1, linked_sys=1)] * 15 + [_row(3, 0, systems=0, linked_sys=0)] * 5
     s = ab.summarize(rows)
-    assert s["systemLinkRate"] == 1.0 and s["chunkLinkRate"] == pytest.approx(0.75)
+    assert s["correctLinkRate"] == 1.0 and s["correctChunkRate"] == pytest.approx(0.75)
     assert not ab.passes(s) and ab.gate_misses(s) == ["청크"]
     assert ab.passes(ab.summarize([_row(3, 1, systems=1, linked_sys=1)] * 16 + [_row(3, 0, systems=0, linked_sys=0)] * 4))
 
@@ -168,6 +189,20 @@ def test_chunk_metrics_counts_systems_and_graph_agreement(vocab, graph):
     assert ab.chunk_metrics(text, ents, rels, vocab)["graphPairs"] == 0
 
 
+def test_chunk_metrics_judges_pairs_with_hand_labels(vocab):
+    """T-236 관문 재료: 연결마다 손 판정(청크·개념·태그, 공백 무시)과 대조, 맞는 연결이 있는 게임시스템 수."""
+    ents = [{"name": "몬스터파크", "type": "게임시스템"}, {"name": "버닝 필드", "type": "게임시스템"},
+            {"name": "파티 퀘스트", "type": "게임시스템"}]
+    rels = [{"source": "몬스터파크", "target": "기간당 한도"}, {"source": "버닝 필드", "target": "수확 체감"},
+            {"source": "파티 퀘스트", "target": "최소 요구 조건"}]
+    labels = {("c", "몬스터파크", "기간당한도"): True, ("c", "버닝필드", "수확체감"): False}
+    m = ab.chunk_metrics("몬스터파크 버닝 필드 파티 퀘스트", ents, rels, vocab, labels=labels, chunk="c")
+    assert (m["pairOk"], m["pairBad"], m["pairUnjudged"], m["correctSystems"]) == (1, 1, 1, 1)
+    assert m["linkedSystems"] == 3 and ["몬스터파크", "기간당 한도"] in m["pairs"]
+    other = ab.chunk_metrics("x", ents, rels, vocab, labels=labels, chunk="다른 청크")  # 청크가 다르면 미판정
+    assert other["pairUnjudged"] == 3 and other["correctSystems"] == 0
+
+
 def test_graph_tag_pairs_maps_labels_and_aliases_to_tag_labels(graph):
     known = ab.graph_tag_pairs(graph)
     assert {"확률형강화", "단계별비용증가"} <= known["스타포스강화"]
@@ -198,7 +233,8 @@ def test_format_table_has_row_per_combo():
     assert len(lines) == 3 and "gemma4:12b think=off" in lines[2]
     assert "9.6GB" in lines[2] and "통과" in lines[2]
     s = {ab.combo_key("qwen3.5:9b", False): ab.summarize([_row(10, 8, systems=4, linked_sys=1)] * 2)}
-    assert "미달(시스템 연결)" in ab.format_table(s).splitlines()[2]
+    assert "미달(맞는 연결)" in ab.format_table(s).splitlines()[2]
+    assert "손 판정 정밀도(관문" in table and "게임시스템 연결률(참고)" in table
 
 
 def test_fixture_is_official_sources_only_and_chunk_sized():
@@ -376,8 +412,10 @@ def test_tag_labels_fixture_is_well_formed(vocab):
     data = json.loads(ab.TAG_LABELS.read_text(encoding="utf-8"))
     chunks = {c["id"] for c in json.loads(ab.FIXTURE.read_text(encoding="utf-8"))["chunks"]}
     labels = data["labels"]
-    assert len(labels) == 56 and sum(x["ok"] for x in labels) == 30
+    assert len(labels) == 90 and sum(x["ok"] for x in labels) == 49
     assert all(x["chunk"] in chunks and x["label"] in vocab and isinstance(x["ok"], bool) for x in labels)
+    assert {x["from"] for x in labels} == {"2단계 v1", "2단계 v2", "1단계(한 번 추출)", "1단계(2단계 실행)"}
+    assert len(ab.load_tag_labels()) == len(labels)  # 같은 (청크, 개념, 태그)는 한 번
     assert all(x.get("why") for x in labels if not x["ok"])  # 틀린 것엔 이유
     assert len(ab.load_tag_labels()) == len(labels)
     assert ab.load_tag_labels(Path("/없는/파일.json")) == {}
@@ -388,7 +426,7 @@ def test_summarize_steps_counts_hand_labels():
              "step2Info": {"calls": 2, "callFails": 0, "linkedByStep2": 2, "added": 3, "exampleDropped": [],
                            "why": {"subject": 1},
                            "links": [["몬스터 파크", "기간당 한도"], ["버닝", "수확 체감"], ["새 개념", "기간당 한도"]]}}]
-    labels = {("c1", "몬스터파크", "기간당 한도"): True, ("c1", "버닝", "수확 체감"): False}
+    labels = {("c1", "몬스터파크", "기간당한도"): True, ("c1", "버닝", "수확체감"): False}
     st = ab.summarize_steps(rows, labels)
     assert (st["judgedOk"], st["judgedBad"], st["unjudged"]) == (1, 1, 1)  # 개념 이름은 공백 무시로 대조
     table = ab.format_step_table({"k": st})
@@ -472,7 +510,7 @@ def test_run_ab_two_steps_rows_resume_and_report(tmp_path):
                                     {"name": "결정석", "type": "아이템"}], "relationships": []}
     fake.start()
     try:
-        ab.run_ab(["m"], [False], 2, tmp_path, base=fake.url, steps=["one", "two"])
+        ab.run_ab(["m"], [False], 2, tmp_path, base=fake.url, steps=["one", "two"], tag_prompt="v1")
         rows = ab._load_rows(tmp_path / "rows.jsonl")
         assert [(r["combo"], r["steps"]) for r in rows] == [("m think=off", "one")] * 2 + [("m think=off steps=two", "two")] * 2
         two = [r for r in rows if r["steps"] == "two"]
@@ -482,7 +520,7 @@ def test_run_ab_two_steps_rows_resume_and_report(tmp_path):
         assert len(tag_calls) == 4 and all(c["format"] == "json" for c in tag_calls)
         assert all("[개념] 레벨 (게임시스템)" in c["messages"][1]["content"] for c in tag_calls[::2])
         n = len(fake.chat_calls)
-        ab.run_ab(["m"], [False], 2, tmp_path, base=fake.url, steps=["one", "two"])  # 이어 돌리기: 할 것 없음
+        ab.run_ab(["m"], [False], 2, tmp_path, base=fake.url, steps=["one", "two"], tag_prompt="v1")  # 이어 돌리기
         assert len(fake.chat_calls) == n
 
         table, summaries, _ = ab.report(tmp_path, 2)
@@ -509,7 +547,7 @@ def test_run_ab_tag_prompt_v2_reuses_step1_rows(tmp_path):
     fake.extraction = {"entities": [{"name": "레벨", "type": "게임시스템"}], "relationships": []}
     fake.start()
     try:
-        ab.run_ab(["m"], [False], 2, tmp_path, base=fake.url, steps=["two"])
+        ab.run_ab(["m"], [False], 2, tmp_path, base=fake.url, steps=["two"], tag_prompt="v1")
         n = len(fake.chat_calls)
         ab.run_ab(["m"], [False], 2, tmp_path, base=fake.url, steps=["two"], tag_prompt="v2", reuse_step1=True)
         new = fake.chat_calls[n:]
@@ -520,8 +558,15 @@ def test_run_ab_tag_prompt_v2_reuses_step1_rows(tmp_path):
         assert len(rows) == 2 and all(r["step1Reused"] and r["tagPrompt"] == "v2" for r in rows)
         _, summaries, _ = ab.report(tmp_path, 2)
         st = summaries["m think=off steps=two tag=v2"]["steps"]
-        assert st["added"] == 0 and st["why"]["subject"] == 2  # 가짜 답엔 subject가 없어 v2에선 버림
+        assert st["added"] == 2 and st["why"]["subject"] == 0  # 가짜 답 subject = 물은 개념이라 v2에서도 씀
         assert summaries["m think=off steps=two"]["steps"]["added"] == 2
+        fake.tag_content = lambda t, concept: json.dumps({"tags": [
+            {"label": "확률형 강화", "confidence": 0.9, "evidence": t[:4], "subject": "다른 개념"}]}, ensure_ascii=False)
+        ab.run_ab(["m"], [False], 2, tmp_path / "b", base=fake.url, steps=["two"], tag_prompt="v1")
+        ab.run_ab(["m"], [False], 2, tmp_path / "b", base=fake.url, steps=["two"], reuse_step1=True)  # 기본 v2
+        _, summaries, _ = ab.report(tmp_path / "b", 2)
+        assert summaries["m think=off steps=two tag=v2"]["steps"]["why"]["subject"] == 2  # 다른 대상이면 버림
+        assert summaries["m think=off steps=two"]["steps"]["added"] == 2  # v1은 subject를 보지 않음
     finally:
         fake.stop()
 

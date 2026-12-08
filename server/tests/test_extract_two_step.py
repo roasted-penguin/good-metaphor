@@ -162,8 +162,8 @@ def test_parse_tag_links_reads_fence_first_and_keeps_subject():
 
 def test_tag_link_system_prompt_v2_asks_subject(graph, vocab):
     assert TAG_PROMPT_VARIANTS == ("v1", "v2")
-    v1, v2 = tag_link_system_prompt(graph), tag_link_system_prompt(graph, "v2")
-    assert v1 == tag_link_system_prompt(graph, "v1") and "subject" not in v1  # 운영 기본(v1)은 T-233 그대로
+    v1, v2 = tag_link_system_prompt(graph, "v1"), tag_link_system_prompt(graph, "v2")
+    assert v2 == tag_link_system_prompt(graph) and "subject" not in v1  # 운영 기본은 v2(T-236), v1은 T-233 그대로
     assert v2.startswith(TAG_LINK_MARK) and '"subject"' in v2 and "[개념] 자체의 규칙" in v2
     assert all(f"- {label}" in v2 for label in vocab) and len(v2) < 5000
     for name in ("결정석", "주간 보스", "예시"):
