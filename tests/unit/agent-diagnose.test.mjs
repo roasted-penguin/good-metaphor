@@ -100,7 +100,7 @@ test('buildDiagnosePrompt(T-234): 답 전에 facts 읽기·usedFact 글자 그�
   assert.match(user, /"action": "search_graph", "args": \{"text": "<문장의 핵심 구조>", "exclude": \["meso"\]\}/, '첫 행동 예시는 👎한 개념을 뺀 검색');
   const none = buildDiagnosePrompt({ domain: '메이플스토리', payload: PAYLOAD, orig: ORIG });
   assert.match(none.user, /\[사용자가 고른 이유\] \(고르지 않음\)/);
-  assert.match(DIAGNOSE_PROMPT_VERSION, /^T-234/);
+  assert.match(DIAGNOSE_PROMPT_VERSION, /^T-23[45]/);
 });
 
 const V = (final, over = {}) => verifyDiagnosis({ final, graph: GRAPH, allowed: new Set(['starforce', 'cube', 'meso']), excluded: new Set(['meso']), sentence: PAYLOAD.sentence, context: PAYLOAD.context, blocklist: BLOCK, ...over });
@@ -156,6 +156,28 @@ test('diagnoseProblems(T-234): facts 안 읽음·usedFact 빔·영어 낱말은 
   assert.equal(diagnoseProblems({ final: { diagnosis: { cause: 'none' }, answer: '이 문장에는 맞는 개념이 없어요.', nodeId: null, usedFact: '' }, graph: GRAPH }), null, '없음 설명도 되묻지 않는다');
   assert.deepEqual(diagnoseProblems({ final: { diagnosis: { cause: 'none' }, answer: '메이플로 치면 메소를 많이 풀면 가치가 떨어지는 것과 같아요.', nodeId: null, usedFact: '' }, graph: GRAPH }).reasons, ['analogy-without-node'], '없다면서 비유(T-234 로컬 확인 dg03)');
   assert.deepEqual(diagnoseProblems({ final: okFinal({ diagnosis: { cause: 'none' } }), graph: GRAPH, factsRead: read }).reasons, ['none-with-node'], '없음이라면서 새 비유');
+});
+
+test('diagnoseHints(T-235): 끝맺음만 틀리고 근거 검사는 지났으면 같은 구조의 다른 개념으로 가라는 단서, 근거도 틀렸으면 그 말은 없다', () => {
+  const toneOnly = diagnoseHints({ ...ORIG, ending: { ok: false } }).find(h => h.cause === 'tone');
+  assert.match(toneOnly.text, /같은 구조/);
+  assert.match(toneOnly.text, /none이 아니다/);
+  const both = diagnoseHints({ ...ORIG, ending: { ok: false }, grounding: { ok: false, reason: 'fact-mismatch' } }).find(h => h.cause === 'tone');
+  assert.doesNotMatch(both.text, /같은 구조/);
+});
+
+test('diagnoseProblems(T-235): 말투만 틀린 결과에 facts를 읽고도 none이면 한 번 되묻는다(읽은 개념 id를 싣는다)', () => {
+  const none = { diagnosis: { cause: 'none' }, answer: '', nodeId: null, usedFact: '' };
+  const read = new Set(['level_exp', 'hyper_stat']);
+  const p = diagnoseProblems({ final: none, graph: GRAPH, factsRead: read, toneOnly: true });
+  assert.deepEqual(p.reasons, ['none-after-tone']);
+  assert.match(p.feedback, /level_exp/);
+  assert.match(p.feedback, /hyper_stat/);
+  assert.match(p.feedback, /"tone"/);
+  assert.deepEqual(p.read, []);
+  assert.equal(diagnoseProblems({ final: none, graph: GRAPH, factsRead: read }), null, '말투 단서가 없으면 none은 그대로');
+  assert.equal(diagnoseProblems({ final: none, graph: GRAPH, factsRead: new Set(), toneOnly: true }), null, 'facts를 하나도 안 읽었으면 그대로(같은 구조 개념을 못 봄)');
+  assert.equal(diagnoseProblems({ final: { ...none, diagnosis: { cause: 'tone' } }, graph: GRAPH, factsRead: read, toneOnly: true }), null, 'none이 아니면 이 되묻기는 없다(검증기가 no-node로 처리)');
 });
 
 test('chipCheck(T-234): 이유 칩과 원인이 같은 뜻인지, 모델이 적은 chip', () => {
@@ -254,6 +276,32 @@ test('runDiagnose(T-234): 없다면서 비유를 쓰면(nodeId null) 한 번 되
   assert.match(calls[2].user, /nodeId가 null이에요/);
   assert.equal(r.evidence?.nodeId, 'starforce');
   assert.equal(r.diagnosis.cause, 'structure');
+});
+
+test('runDiagnose(T-235): 말투만 틀린 결과(dg10 모양)에 검색 뒤 none → 한 번 되묻고, 같은 구조 개념으로 고친 답을 보인다', async () => {
+  const LV = node('level_exp');
+  const orig = { ...ORIG, ending: { ok: false } };
+  const searchGraph = async () => [{ id: 'level_exp', label: LV.label, score: 0.8 }];
+  const none = { final: { diagnosis: { cause: 'none' }, answer: '', nodeId: null, usedFact: '' } };
+  const fixed = { final: { diagnosis: { cause: 'tone' }, answer: '메이플로 치면 레벨이 오를수록 다음 레벨까지 필요한 경험치가 커지는 것과 같아요.', nodeId: 'level_exp', usedFact: LV.facts[0] } };
+  const { ask, calls } = scripted([{ action: 'search_graph', args: { text: '단계가 오를수록 커지는 구조', exclude: ['meso'] } }, none, fixed]);
+  const r = await runDiagnose({ graph: GRAPH, payload: PAYLOAD, orig, downNodeIds: ['meso'], ask, searchGraph, blocklist: BLOCK });
+  assert.equal(calls.length, 3);
+  assert.match(calls[0].user, /같은 구조/, '단서에 같은 구조 안내');
+  assert.match(calls[2].user, /level_exp/, '되묻기에 읽은 개념 id');
+  assert.equal(r.evidence?.nodeId, 'level_exp');
+  assert.equal(r.diagnosis.cause, 'tone');
+  assert.equal(r.debug.corrections, 1);
+  // 되물어도 none이면 none 그대로(억지로 만들지 않는다)
+  const s2 = scripted([{ action: 'search_graph', args: { text: '단계', exclude: ['meso'] } }, none, none]);
+  const r2 = await runDiagnose({ graph: GRAPH, payload: PAYLOAD, orig, downNodeIds: ['meso'], ask: s2.ask, searchGraph, blocklist: BLOCK });
+  assert.equal(s2.calls.length, 3);
+  assert.equal(r2.diagnosis.cause, 'none');
+  assert.equal(r2.analogy, '');
+  // 말투 단서가 없으면 none에서 되묻지 않는다(T-234 동작 그대로)
+  const s3 = scripted([{ action: 'search_graph', args: { text: '단계', exclude: ['meso'] } }, none]);
+  await runDiagnose({ graph: GRAPH, payload: PAYLOAD, orig: ORIG, downNodeIds: ['meso'], ask: s3.ask, searchGraph, blocklist: BLOCK });
+  assert.equal(s3.calls.length, 2);
 });
 
 test('runDiagnose(T-234): 칩과 다른 원인(none)을 골라도 받는다 — debug.chip', async () => {
