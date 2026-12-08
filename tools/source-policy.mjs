@@ -1,13 +1,15 @@
-// 공통 그래프 출처 정책(D-5·D-8, ADR 0016). 원본은 tools/source-policy.json 한 곳이고,
-// 그래프 단위 테스트·노드 파이프라인(sources.mjs·check.mjs)이 이 모듈로, 서버 테스트는 같은 JSON을 직접 읽는다.
+// 공통 그래프 출처 정책(D-5·D-8, ADR 0016). 원본은 extension/data/common/source-policy.json 한 곳이고(T-214에서 확장 안으로 옮김:
+// 말풍선 출처 줄이 같은 파일을 읽는다), 그래프 단위 테스트·노드 파이프라인(sources.mjs·check.mjs)이 이 모듈로,
+// 서버 테스트는 같은 JSON을 직접 읽는다. 호스트·경로 판정은 확장과 같은 함수(extension/lib/source-policy.js)다.
 // - official: 공식·공공 원문(메이플 maplestory.nexon.com, 식당 *.go.kr 등)
 // - community: 사실 확인용 커뮤니티·블로그·뉴스(메이플: 나무위키 /w/·인벤 메이플, 식당: 나무위키·티스토리·브런치. 다음 뉴스는 2026-11-28 robots 막힘으로 뺌).
 //   원문은 저장하지 않고 우리 문장만 쓴다. 사이트 id가 독립 출처 단위(같은 플랫폼의 두 글은 한 곳)
 // 교차 확인(corroboration): 커뮤니티 출처가 하나라도 있는 노드는 ① 공식 출처 1개 이상, 또는 ② 서로 다른 커뮤니티 사이트 2곳 이상
 // 이 있어야 한다. 같은 사이트의 두 문서(나무위키 두 쪽)는 독립 출처로 치지 않는다.
 import { readFileSync } from 'node:fs';
+import { classifyWithRules, isOfficialHostWithRules } from '../extension/lib/source-policy.js';
 
-export const SOURCE_POLICY = JSON.parse(readFileSync(new URL('./source-policy.json', import.meta.url), 'utf8'));
+export const SOURCE_POLICY = JSON.parse(readFileSync(new URL('../extension/data/common/source-policy.json', import.meta.url), 'utf8'));
 export const SOURCE_KINDS = ['official', 'community'];
 
 export function sourcePolicy(interest) {
@@ -16,26 +18,18 @@ export function sourcePolicy(interest) {
   return p;
 }
 
-const hostMatch = (rule, host) => (rule.host ? host === rule.host : rule.suffix ? host.endsWith(rule.suffix) : false);
-const pathMatch = (rule, path) => !rule.paths || rule.paths.some(p => path.startsWith(p));
-
 /**
  * 출처 주소 하나 → { kind: 'official'|'community', site } 또는 null(https 아님·허용 밖)
  * site: 공식은 'official', 커뮤니티는 사이트 id(namuwiki·inven). 교차 확인에서 독립 출처를 셀 때 쓴다
  */
 export function classifySource(url, interest) {
-  let u;
-  try { u = new URL(url); } catch { return null; }
-  if (u.protocol !== 'https:') return null;
-  const p = sourcePolicy(interest);
-  if ((p.official || []).some(r => hostMatch(r, u.hostname) && pathMatch(r, u.pathname))) return { kind: 'official', site: 'official' };
-  const c = (p.community || []).find(r => hostMatch(r, u.hostname) && pathMatch(r, u.pathname));
-  return c ? { kind: 'community', site: c.site } : null;
+  const c = classifyWithRules(url, sourcePolicy(interest));
+  return c && { kind: c.kind, site: c.site };
 }
 
 // 공식 호스트인가(목록·초안은 공식만 돈다: 커뮤니티는 수집하지 않는다)
 export function isOfficialHost(host, interest) {
-  return (sourcePolicy(interest).official || []).some(r => hostMatch(r, host));
+  return isOfficialHostWithRules(host, sourcePolicy(interest));
 }
 
 /**

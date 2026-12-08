@@ -238,7 +238,7 @@ def test_provenance_fields_do_not_change_seed(graph):
     assert "namu.wiki" not in text and "community" not in text
 
 
-SOURCE_POLICY = REPO_ROOT / "tools" / "source-policy.json"
+SOURCE_POLICY = REPO_ROOT / "extension" / "data" / "common" / "source-policy.json"
 
 
 def _classify(url, policy):

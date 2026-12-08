@@ -3,11 +3,12 @@ import { getAdminConfig, getSettings, saveSettings, resolveProvider } from './li
 import { complete, PROVIDERS } from './lib/providers.js';
 import { buildChain, completeWithFallback, reorderChain, preferOthers } from './lib/fallback.js';
 import { mergeGraphs, embedItems, sha1, COMMON_INTERESTS, DEFAULT_INTEREST, commonInterest } from './lib/graph.js';
-import { loadCommonGraph, loadBlocklist, getUserStore, validateOverlay, normalizeOverlay } from './lib/stores.js';
+import { loadCommonGraph, loadBlocklist, loadSourcePolicy, getUserStore, validateOverlay, normalizeOverlay } from './lib/stores.js';
 import { retrieve, topTags, feedbackAdjust, retrievalFor } from './lib/retrieval.js';
 import { addRecord, removeRecord, setReason, REASONS, applyFeedback, similarMemory, feedbackKey, maskSentence, bumpHover, summarizeFeedback, summarizeAgentFeedback, localDay, boostForNode, reportedNodes, feedbackForGraph, capUpVecMap, withUpVectors, UP_VEC_MAX } from './lib/feedback.js';
 import { callAnalogyServer, serverSkipReason, getInstallToken, serverOriginPattern, shouldCacheLocal, nextServerCooldown, inServerCooldown, cacheEntryFor, readCacheEntry } from './lib/analogy-server.js';
 import { runAbstract, runAnalogy } from './lib/pipeline.js';
+import { withSourceNote } from './lib/source-policy.js';
 import { applyBlocklist, findBlocked, activeTerms } from './lib/blocklist.js';
 import { touch, pruneVecCache, VEC_CACHE_MAX } from './lib/vec-cache.js';
 import { precomputedIndex, precomputedPath } from './lib/precomputed-vectors.js';
@@ -334,7 +335,8 @@ async function explain({ sentence, context, word, pageTitle, noCache }, onStage 
       // callAnalogyServer 가 이미 규칙 1 검증(checkServerResult)을 거쳤다. 서버 경로에는 partial 이 없다.
       // 금칙어는 서버도 검사하지만 규칙 1처럼 확장이 한 번 더 검사한다(T-114)
       const { answer: checked, blocked } = applyBlocklist(r.result, blocklist);
-      const result = { ...checked, source: 'server', feedbackApplied: false, debug: { ...checked.debug, server: { used: true, ms: r.ms } } };
+      // 커뮤니티 출처 노드면 말풍선 출처 줄(T-214). 서버는 출처를 모르니 확장 그래프로 붙인다
+      const result = withSourceNote({ ...checked, source: 'server', feedbackApplied: false, debug: { ...checked.debug, server: { used: true, ms: r.ms } } }, graph, await loadSourcePolicy());
       if (blocked) result.debug.blocked = blocked; // 필드 이름만
       await cachePut(cacheKey, result);
       return result;
@@ -416,7 +418,9 @@ async function explain({ sentence, context, word, pageTitle, noCache }, onStage 
   try { recordGrounding({ grounding, hidden: groundingHidden, sentence, interest: graph.sources?.common?.id ?? null, blocklist }); }
   catch (e) { console.warn('근거 검사 기록 실패', e); }
 
-  const result = {
+  // 근거가 커뮤니티 출처 공통 노드면 evidence.sourceNote(말풍선 한 줄, T-214)
+  const sourcePolicy = evidence ? await loadSourcePolicy() : null;
+  const result = withSourceNote({
     meaning: answer.meaning || '',
     analogy: answer.analogy || '',
     mapping: answer.mapping || '',
@@ -444,7 +448,7 @@ async function explain({ sentence, context, word, pageTitle, noCache }, onStage 
       user: session ? session.name : null,
       ms: Date.now() - t0
     }
-  };
+  }, graph, sourcePolicy);
   if (grounding) result.debug.grounding = grounding;
   // 끝맺음 검사(T-122): { ok, retried, issues }. ok=false면 다시 불러도 ~습니다·~다로 끝난 답이다
   if (ending) result.debug.ending = ending;
