@@ -246,7 +246,7 @@ test('오버레이(사용자 노드)는 sources·verifiedAt이 없어도 통과�
 test('실제 공통 그래프: 모든 노드 출처가 출처 정책을 따르고(공식, 또는 교차 확인된 커뮤니티) 검수 날짜가 있다 (T-118, D-5, D-8·ADR 0016)', () => {
   for (const n of common.nodes) {
     assert.ok(Array.isArray(n.sources) && n.sources.length >= 1, `${n.id} 출처 없음`);
-    assert.deepEqual(checkNodeSources(n, 'maplestory'), [], `${n.id} 출처 정책(tools/source-policy.json): ${n.sources.join(', ')}`);
+    assert.deepEqual(checkNodeSources(n, 'maplestory'), [], `${n.id} 출처 정책(extension/data/common/source-policy.json): ${n.sources.join(', ')}`);
     assert.match(n.verifiedAt, /^\d{4}-\d{2}-\d{2}$/, n.id);
   }
 });

@@ -17,7 +17,7 @@ import { parsePageDraft, groundingSignals, bigramOverlap, PAGE_DRAFT_LIMITS } fr
 
 export const SCENE_LIMITS = { maxNodes: 2, sourceChars: 6000, minSources: 2 };
 
-// 독립 출처를 셀 때 쓰는 사이트 키 = 출처 정책(tools/source-policy.json, ADR 0016)의 사이트 id(공식은 'official' 한 곳, 다음 뉴스는 언론사가 달라도 한 곳).
+// 독립 출처를 셀 때 쓰는 사이트 키 = 출처 정책(extension/data/common/source-policy.json, ADR 0016)의 사이트 id(공식은 'official' 한 곳, 다음 뉴스는 언론사가 달라도 한 곳).
 // 정책 밖 주소(네이버 블로그·뉴스 등)는 null → 초안에 쓰지 않는다
 export function siteKey(url, interest = 'restaurant') {
   return classifySource(url, interest)?.site || null;

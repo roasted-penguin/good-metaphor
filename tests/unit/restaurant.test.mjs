@@ -75,7 +75,7 @@ test('식당 노드: 12~1,000개(T-168에서 늘림, T-196 파이프라인 묶�
 test('식당 노드 출처: 출처 정책을 따른다(공공, 또는 교차 확인된 커뮤니티·블로그·뉴스 + sourceKind), 검수 날짜 있음 (T-118, D-5, ADR 0016)', () => {
   for (const node of restaurant.nodes) {
     assert.ok(node.sources.length >= 1, node.id);
-    assert.deepEqual(checkNodeSources(node, 'restaurant'), [], `${node.id} 출처 정책(tools/source-policy.json): ${node.sources.join(', ')}`);
+    assert.deepEqual(checkNodeSources(node, 'restaurant'), [], `${node.id} 출처 정책(extension/data/common/source-policy.json): ${node.sources.join(', ')}`);
     assert.match(node.verifiedAt, /^\d{4}-\d{2}-\d{2}$/, node.id);
   }
 });
