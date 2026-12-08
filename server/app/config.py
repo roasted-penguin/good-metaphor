@@ -43,7 +43,7 @@ DEFAULT_EXTRACT_STEPS = "two"
 EXTRACT_TAG_PROMPTS = ("v1", "v2")
 DEFAULT_EXTRACT_TAG_PROMPT = "v2"
 # 1단계 태그 관계 처리(T-238). app.extract.STEP1_TAG_MODES·DEFAULT_STEP1_TAGS와 같아야 한다(테스트가 확인)
-EXTRACT_STEP1_TAG_MODES = ("keep", "verify", "drop")
+EXTRACT_STEP1_TAG_MODES = ("keep", "verify", "drop", "verify-all")
 DEFAULT_EXTRACT_STEP1_TAGS = "keep"
 
 
@@ -166,7 +166,8 @@ class Settings:
     extract_steps: str = DEFAULT_EXTRACT_STEPS
     # v1 | v2(T-236). 2단계일 때만 쓴다. v2 = 답의 subject가 물은 개념과 맞을 때만 태그 연결
     extract_tag_prompt: str = DEFAULT_EXTRACT_TAG_PROMPT
-    # keep | verify | drop(T-238). 2단계일 때만 쓴다. 1단계가 만든 게임 개념 → 추상구조 관계를 그대로·확인 뒤·버림
+    # keep | verify | drop | verify-all(T-238). 2단계일 때만 쓴다. 1단계가 만든 게임 개념 → 추상구조 관계를 그대로·확인 뒤·버림,
+    # verify-all은 2단계 연결도 확인
     extract_step1_tags: str = DEFAULT_EXTRACT_STEP1_TAGS
     # 워커가 도는 워크스페이스들. 비우면 (workspace,)
     extract_workspaces: tuple[str, ...] = ()
@@ -183,7 +184,7 @@ class Settings:
         if self.extract_tag_prompt not in EXTRACT_TAG_PROMPTS:
             raise ValueError(f"EXTRACT_TAG_PROMPT는 v1 또는 v2만 돼요: {self.extract_tag_prompt!r}")
         if self.extract_step1_tags not in EXTRACT_STEP1_TAG_MODES:
-            raise ValueError(f"EXTRACT_STEP1_TAGS는 keep·verify·drop만 돼요: {self.extract_step1_tags!r}")
+            raise ValueError(f"EXTRACT_STEP1_TAGS는 keep·verify·drop·verify-all만 돼요: {self.extract_step1_tags!r}")
         if not self.extract_workspaces:
             object.__setattr__(self, "extract_workspaces", (self.workspace,))
         for ws in self.extract_workspaces:

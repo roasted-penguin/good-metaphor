@@ -229,7 +229,7 @@ def test_merge_tag_links_skips_existing_entities_and_pairs():
 
 
 def test_step1_tag_modes():
-    assert STEP1_TAG_MODES == ("keep", "verify", "drop") and DEFAULT_STEP1_TAGS in STEP1_TAG_MODES
+    assert STEP1_TAG_MODES == ("keep", "verify", "drop", "verify-all") and DEFAULT_STEP1_TAGS in STEP1_TAG_MODES
 
 
 def test_tag_verify_prompt_and_user(graph, vocab):

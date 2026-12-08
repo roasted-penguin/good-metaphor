@@ -578,8 +578,9 @@ def merge_tag_links(entities: Iterable[Mapping[str, Any]], relationships: Iterab
 # "이 개념 자체의 규칙이 이 구조와 맞는지, 근거 구절과 그 구절의 대상은 무엇인지". ok이고 확신이 문턱 이상이고 근거가
 # 입력에 그대로 있고 subject가 그 개념(이름·별칭)과 맞을 때만 관계를 남긴다. 확인을 못 하면(응답이 JSON이 아님 등) 버린다
 # (틀린 태그 연결은 없는 연결보다 나쁘다, T-236 메인 판정).
-# 판본: keep = 1단계 관계 그대로(T-233·T-236), verify = 위 확인, drop = 1단계 태그 관계를 모두 버리고 2단계만.
-STEP1_TAG_MODES = ("keep", "verify", "drop")
+# 판본: keep = 1단계 관계 그대로(T-233·T-236), verify = 위 확인, drop = 1단계 태그 관계를 모두 버리고 2단계만,
+# verify-all = verify에 더해 2단계 v2가 고른 연결도 같은 확인을 거친다(2단계 v2 몫 정밀도 76%를 받치려고).
+STEP1_TAG_MODES = ("keep", "verify", "drop", "verify-all")
 DEFAULT_STEP1_TAGS = "keep"
 TAG_VERIFY_MARK = "[태그 확인]"  # system 프롬프트 첫머리 표지(테스트 가짜 Ollama가 알아본다)
 

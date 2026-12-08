@@ -476,8 +476,12 @@ def apply_steps(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], gr
     info = {"exampleDropped": dropped, "calls": 0, "callFails": 0, "linkedByStep2": 0, "added": 0, "links": [],
             "why": {"outside": 0, "low": 0, "evidence": 0, "subject": 0, "dup": 0, "over": 0}}
     mode = row.get("step1Tags") or "keep"  # T-238. 없는 줄은 1단계 관계 그대로
+    checked: set[tuple[str, str]] = set()  # verify-all: 확인을 통과한 2단계 연결
+    if mode == "verify-all":
+        checked = set(verified_pairs(row, text, vocabulary, graph, threshold, "step2Verify")) | set(
+            verified_pairs(row, text, vocabulary, graph, threshold))
     if mode != "keep":
-        kept = verified_pairs(row, text, vocabulary, graph, threshold) if mode == "verify" else []
+        kept = verified_pairs(row, text, vocabulary, graph, threshold) if mode in ("verify", "verify-all") else []
         info["step1Pairs"] = len(step1_tag_relations(ents, rels, vocabulary))
         info["step1Kept"] = len(kept)
         rels = drop_step1_tag_relations(rels, vocabulary, kept)
@@ -495,6 +499,10 @@ def apply_steps(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], gr
         picked, why = select_tag_links(items, text, vocabulary, threshold, subject_names=names)
         for k, v in why.items():
             info["why"][k] += v
+        if mode == "verify-all":
+            n = len(picked)
+            picked = [p for p in picked if (_norm_name(call["entity"]), p["label"]) in checked]
+            info["why"]["verify"] = info["why"].get("verify", 0) + n - len(picked)
         e2, r2 = tag_link_additions(call["entity"], picked, graph)
         ents += e2
         rels += r2
@@ -505,11 +513,11 @@ def apply_steps(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], gr
 
 
 def verified_pairs(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], graph: Mapping[str, Any],
-                   threshold: float = TAG_LINK_THRESHOLD) -> list[tuple[str, str]]:
-    """줄의 확인 응답(step1Verify)에서 tag_verified를 통과한 1단계 태그 관계 짝(개념 정규화 이름, 라벨).
-    응답이 없거나 JSON이 아니거나 호출이 실패한 짝은 남기지 않는다(T-238)."""
+                   threshold: float = TAG_LINK_THRESHOLD, field: str = "step1Verify") -> list[tuple[str, str]]:
+    """줄의 확인 응답(field: step1Verify = 1단계 태그 관계, step2Verify = verify-all의 2단계 연결)에서 tag_verified를
+    통과한 짝(개념 정규화 이름, 라벨). 응답이 없거나 JSON이 아니거나 호출이 실패한 짝은 남기지 않는다(T-238)."""
     out = []
-    for call in row.get("step1Verify") or []:
+    for call in row.get(field) or []:
         if call.get("error"):
             continue
         try:
@@ -593,7 +601,7 @@ def format_step_table(steps: Mapping[str, Mapping[str, Any]], threshold: float =
     """2단계 조합만: 단계별 시간, 2단계 호출·실패, 연결이 생긴 개념 수, 버린 답 이유, 걸러낸 예시 베낌."""
     head = (f"| 조합(2단계, 문턱 {threshold:g}) | 1단계 초/청크 | 2단계 초/청크 | 2단계 호출(실패) | 초/호출 | "
             "2단계로 연결된 개념 | 더한 관계 | 손 판정 맞음/판정(미판정) | "
-            "버린 답(목록 밖·낮은 확신·근거 없음·대상 다름·중복·초과) | 걸러낸 예시 베낌 |")
+            "버린 답(목록 밖·낮은 확신·근거 없음·대상 다름·중복·초과·확인 탈락) | 걸러낸 예시 베낌 |")
     lines = [head, "| " + " | ".join(["---"] * 10) + " |"]
     for k, s in steps.items():
         w = s["why"]
@@ -604,7 +612,7 @@ def format_step_table(steps: Mapping[str, Mapping[str, Any]], threshold: float =
             f"| {k} | {s['step1SecondsPerChunk']:.1f} | {s['step2SecondsPerChunk']:.1f} | {s['calls']} ({s['callFails']}) | "
             f"{s['secondsPerCall']:.1f} | {s['linkedByStep2']} | {s['added']} | {judged} | "
             f"{w.get('outside', 0)}·{w.get('low', 0)}·{w.get('evidence', 0)}·{w.get('subject', 0)}·"
-            f"{w.get('dup', 0)}·{w.get('over', 0)} | "
+            f"{w.get('dup', 0)}·{w.get('over', 0)}·{w.get('verify', 0)} | "
             f"{s['exampleDropped']} |")
     return "\n".join(lines)
 
@@ -731,32 +739,50 @@ def run_two(chat: Any, tag_chat: Any, text: str, vocabulary: Iterable[str],
 
 
 def run_verify(verify_chat: Any, text: str, base: Mapping[str, Any], vocabulary: Iterable[str],
-               graph: Mapping[str, Any], prompt: str = DEFAULT_PROMPT) -> dict[str, Any]:
+               graph: Mapping[str, Any], prompt: str = DEFAULT_PROMPT, step2: bool = False) -> dict[str, Any]:
     """1단계 태그 관계 확인(T-238): base(같은 청크의 2단계 결과, 1단계·2단계 원본)에서 예시 베낌을 거른 1단계 태그 관계
     짝마다 verify_chat을 부른다. 줄에는 base 원본에 step1Verify(짝마다 응답 원본·시간)를 더하고 시간은 확인 몫을 더한다.
-    연결·설정 오류면 abort(줄을 남기지 않음), 그 밖의 오류는 그 짝의 error로만 남긴다(그 짝은 버림)."""
+    연결·설정 오류면 abort(줄을 남기지 않음), 그 밖의 오류는 그 짝의 error로만 남긴다(그 짝은 버림).
+
+    step2(verify-all)면 2단계 v2가 고른 연결 중 1단계 확인에 없는 짝도 확인해 step2Verify에 남긴다. base에 이미
+    step1Verify가 있으면(같은 청크의 verify 줄) 1단계 확인은 다시 부르지 않는다."""
     import asyncio
 
     r = {k: v for k, v in base.items() if k not in ("combo", "metrics", "step2Info")}
-    r["step1Verify"] = []
-    r["verifySeconds"] = 0.0
     if r.get("error"):
         return r
-    ents, rels, _ = filter_example_copies(text, r["entitiesRaw"], r["relationshipsRaw"], prompt)
-    for name, label in step1_tag_relations(ents, rels, vocabulary):
-        t0 = time.monotonic()
-        call: dict[str, Any] = {"entity": name, "label": label}
-        try:
-            data = asyncio.run(verify_chat(tag_verify_user(text, name, label, graph)))
-            call["content"] = (data.get("message") or {}).get("content") or ""
-        except Exception as e:  # noqa: BLE001 — 그 짝 실패로 남긴다
-            call["error"] = f"{type(e).__name__}: {e}"[:300]
-            if should_abort(e):
-                return {"seconds": time.monotonic() - t0, "error": call["error"], "abort": True}
-        call["seconds"] = time.monotonic() - t0
-        r["step1Verify"].append(call)
-        r["verifySeconds"] += call["seconds"]
-    r["seconds"] = float(r.get("seconds") or 0.0) + r["verifySeconds"]
+    prev = float(r.get("verifySeconds") or 0.0)
+
+    def ask(pairs: Iterable[tuple[str, str]], field: str) -> dict[str, Any] | None:
+        for name, label in pairs:
+            t0 = time.monotonic()
+            call: dict[str, Any] = {"entity": name, "label": label}
+            try:
+                data = asyncio.run(verify_chat(tag_verify_user(text, name, label, graph)))
+                call["content"] = (data.get("message") or {}).get("content") or ""
+            except Exception as e:  # noqa: BLE001 — 그 짝 실패로 남긴다
+                call["error"] = f"{type(e).__name__}: {e}"[:300]
+                if should_abort(e):
+                    return {"seconds": time.monotonic() - t0, "error": call["error"], "abort": True}
+            call["seconds"] = time.monotonic() - t0
+            r[field].append(call)
+            r["verifySeconds"] += call["seconds"]
+        return None
+
+    r["verifySeconds"] = prev
+    if "step1Verify" not in r:
+        r["step1Verify"] = []
+        ents, rels, _ = filter_example_copies(text, r["entitiesRaw"], r["relationshipsRaw"], prompt)
+        if (stop := ask(step1_tag_relations(ents, rels, vocabulary), "step1Verify")) is not None:
+            return stop
+    if step2:
+        r["step2Verify"] = []
+        done = {(_norm_name(c["entity"]), c["label"]) for c in r["step1Verify"]}
+        _, _, info = apply_steps({**r, "step1Tags": "keep"}, text, vocabulary, graph)
+        todo = list(dict.fromkeys((_norm_name(e), lab) for e, lab in info.get("links") or []))
+        if (stop := ask([p for p in todo if p not in done], "step2Verify")) is not None:
+            return stop
+    r["seconds"] = float(r.get("seconds") or 0.0) + r["verifySeconds"] - prev
     return r
 
 
@@ -809,6 +835,10 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
             if reuse_step1 and step == "two" and src != key:
                 reuse = {r["chunk"]: r for r in _load_rows(rows_path)
                          if r["combo"] == src and not r.get("error") and "entitiesRaw" in r}
+                if s1 == "verify-all":  # 같은 청크의 verify 줄이 있으면 1단계 확인까지 다시 쓴다
+                    vkey = combo_key(model, think, prompt, "two", tag_prompt, "verify")
+                    reuse.update({r["chunk"]: r for r in _load_rows(rows_path)
+                                  if r["combo"] == vkey and not r.get("error") and "step1Verify" in r})
             todo = pending_chunks(chunks, _load_rows(rows_path), key)
             fails = sum(1 for r in _load_rows(rows_path) if r["combo"] == key and r.get("error"))
             if not todo or (early_stop and hopeless(fails, limit)):
@@ -820,7 +850,7 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
             chat = make_ollama_chat(base, model, systems[prompt], think)
             tag_chat = make_ollama_chat(base, model, tag_system, think) if step == "two" else None
             verify_chat = (make_ollama_chat(base, model, tag_verify_system_prompt(graph), think)
-                           if step == "two" and s1 == "verify" else None)
+                           if step == "two" and s1 in ("verify", "verify-all") else None)
             stop = False
             # drop을 keep 줄에서 만들 때는 모델 호출이 없다(T-238). 그때는 모델을 올리지 않는다
             offline = s1 == "drop" and all(c["id"] in reuse for c in todo)
@@ -844,7 +874,7 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
                                      reuse.get(c["id"]) if s1 == "keep" else None) if tag_chat
                              else run_one(chat, c["text"]))
                     if verify_chat and not r.get("abort"):
-                        r = run_verify(verify_chat, c["text"], r, vocab, graph, prompt)
+                        r = run_verify(verify_chat, c["text"], r, vocab, graph, prompt, step2=s1 == "verify-all")
                     if r.get("abort"):
                         print(f"[{key}] {c['id']}: 맥 Ollama 연결·설정 오류라 멈춰요({r['error']}). 줄은 남기지 않았어요.",
                               flush=True)

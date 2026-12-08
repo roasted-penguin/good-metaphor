@@ -666,3 +666,46 @@ def test_holdout_fixture_is_separate_from_tuning_fixture():
     tune = {c["id"] for c in json.loads(ab.FIXTURE.read_text(encoding="utf-8"))["chunks"]}
     assert len(hold) == 20 and [c["id"] for c in hold] == [f"guide-{i}-0" for i in ab.HOLDOUT_GUIDE_IDS]
     assert not tune & {c["id"] for c in hold} and all(0 < len(c["text"]) <= 1200 for c in hold)
+
+
+def test_apply_steps_verify_all_filters_step2_links(vocab, graph):
+    text = "몬스터파크는 하루 7회까지 클리어 가능. 버닝 단계가 높을수록 경험치 증가."
+    step2 = [{"entity": "몬스터파크", "seconds": 1.0, "content": json.dumps({"tags": [
+        {"label": "기간당 한도", "confidence": 0.9, "evidence": "하루 7회까지", "subject": "몬스터파크"},
+        {"label": "최소 요구 조건", "confidence": 0.9, "evidence": "클리어 가능", "subject": "몬스터파크"}]},
+        ensure_ascii=False)}]
+    row = {**_two_row(step2, ents=[{"name": "몬스터파크", "type": "게임시스템"}]), "tagPrompt": "v2",
+           "step1Tags": "verify-all", "step1Verify": [],
+           "step2Verify": [{"entity": "몬스터파크", "label": "기간당 한도", "seconds": 1.0, "content": json.dumps(
+               {"ok": True, "confidence": 0.9, "evidence": "하루 7회까지", "subject": "몬스터파크"}, ensure_ascii=False)},
+               {"entity": "몬스터파크", "label": "최소 요구 조건", "seconds": 1.0, "content": '{"ok": false}'}]}
+    _, rels, info = ab.apply_steps(row, text, vocab, graph)
+    assert [r["target"] for r in rels] == ["기간당 한도"] and info["why"]["verify"] == 1
+    assert info["links"] == [["몬스터파크", "기간당 한도"]]
+    assert "·1 |" in ab.format_step_table({"k": ab.summarize_steps([{**row, "chunk": "c", "metrics": {"entities": 1}, "step2Info": info}])})
+
+
+def test_run_ab_verify_all_reuses_verify_rows(tmp_path):
+    """verify-all --reuse-step1: verify 줄의 1단계 확인을 다시 쓰고, 2단계 연결 중 1단계에서 확인 안 한 짝만 부른다."""
+    from tests.test_extract_worker import FakeOllama
+
+    fake = FakeOllama()
+    fake.extraction = {"entities": [{"name": "레벨", "type": "게임시스템"}],
+                       "relationships": [{"source": "레벨", "target": "확률형 강화", "description": "확률"}]}
+    fake.start()  # 2단계 기본 답 = 확률형 강화(1단계와 같은 짝) → 1단계 확인을 다시 씀
+    try:
+        ab.run_ab(["m"], [False], 2, tmp_path, base=fake.url, steps=["two"], tag_prompt="v2")
+        ab.run_ab(["m"], [False], 2, tmp_path, base=fake.url, steps=["two"], tag_prompt="v2",
+                  step1_tags="verify", reuse_step1=True)
+        n = len(fake.chat_calls)
+        ab.run_ab(["m"], [False], 2, tmp_path, base=fake.url, steps=["two"], tag_prompt="v2",
+                  step1_tags="verify-all", reuse_step1=True)
+        new = fake.chat_calls[n:]
+        assert len(new) == 1  # 데움만(1단계 확인 재사용, 2단계 짝은 이미 확인됨)
+        rows = {r["combo"]: r for r in ab._load_rows(tmp_path / "rows.jsonl")}
+        v = rows["m think=off steps=two tag=v2 s1=verify-all"]
+        assert v["step1Tags"] == "verify-all" and len(v["step1Verify"]) == 1 and v["step2Verify"] == []
+        _, summaries, _ = ab.report(tmp_path, 2)
+        assert summaries["m think=off steps=two tag=v2 s1=verify-all"]["linkedSystems"] == 2
+    finally:
+        fake.stop()

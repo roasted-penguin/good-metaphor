@@ -1483,3 +1483,24 @@ def test_worker_step1_tags_drop_keeps_only_step2_links(tmp_path, ollama):
     # 1단계 두 관계는 버리고, 2단계가 두 개념에 더한 확률형 강화만(근거 = 2단계 답)
     assert sorted((r["source"], r["target"]) for r in rels) == [("버닝 필드", "확률형 강화"), ("스타포스 강화", "확률형 강화")]
     assert all(r["keywords"] == "추상구조" for r in rels)
+
+
+def test_worker_step1_tags_verify_all_also_checks_step2_links(tmp_path, ollama):
+    """verify-all: 1단계 태그 관계와 2단계가 고른 연결 모두 확인 호출, 확인을 못 넘은 2단계 연결은 더하지 않는다."""
+    s = make_settings(tmp_path, EXTRACT_OLLAMA_URL=ollama.url, EXTRACT_STEP1_TAGS="verify-all")
+    text = "스타포스 강화는 확률로 별을 붙인다. 몬스터파크는 하루 7회까지 클리어할 수 있다."
+    ew.enqueue(s, COMMON_WS, "doc-a", text)
+    _step1_two_tags(ollama, text)
+    ollama.tag_content = None  # 2단계 기본 답: 두 개념 모두 확률형 강화(근거 = 앞 12자, subject = 개념)
+    # 확인: 스타포스 강화는 통과, 버닝 필드는 ok=false
+    ollama.verify_content = lambda t, concept, label: json.dumps(
+        {"ok": concept == "스타포스 강화", "confidence": 0.95, "evidence": t[:12], "subject": concept}, ensure_ascii=False)
+    asyncio.run(ew.build_default_worker(s, [COMMON_WS]).run_window(IN_WINDOW))
+    asked = [(c["messages"][1]["content"].split("[개념] ", 1)[1].split("\n", 1)[0],
+              c["messages"][1]["content"].split("[구조] ", 1)[1].split(":", 1)[0]) for c in _verify_calls(ollama)]
+    # 1단계 두 관계 + 2단계 두 연결(스타포스 강화 → 확률형 강화는 1단계와 같은 짝이어도 2단계 몫으로 다시 확인)
+    assert asked == [("스타포스 강화", "확률형 강화"), ("버닝 필드", "기간당 한도"),
+                     ("스타포스 강화", "확률형 강화"), ("버닝 필드", "확률형 강화")]
+    (res,) = list((tmp_path / "rag" / COMMON_WS / ew.RESULTS_DIR).glob("*.json"))
+    rels = json.loads(res.read_text(encoding="utf-8"))["relationships"]
+    assert [(r["source"], r["target"]) for r in rels] == [("스타포스 강화", "확률형 강화")]

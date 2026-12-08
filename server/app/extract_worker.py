@@ -621,7 +621,7 @@ def make_ollama_extractor(ollama_url: str, model: str, graph: Mapping[str, Any],
     tag_prompt="v2"(T-236, 기본)면 2단계 답의 subject가 물은 개념 이름·별칭과 맞을 때만 쓴다. "v1"이면 T-233 그대로.
     step1_tags(T-238, 2단계일 때만): keep = 1단계가 만든 게임 개념 → 추상구조 관계 그대로, verify = 관계마다 확인 호출
     (tag_verify_system_prompt)로 ok·확신·근거 구절·subject가 맞는 것만 남김(확인 응답이 JSON이 아니면 버림),
-    drop = 1단계 태그 관계를 모두 버리고 2단계 연결만."""
+    drop = 1단계 태그 관계를 모두 버리고 2단계 연결만, verify-all = verify + 2단계가 고른 연결도 같은 확인."""
     if steps not in EXTRACT_STEPS:
         raise ValueError(f"steps는 {', '.join(EXTRACT_STEPS)} 중 하나여야 해요: {steps!r}")
     if step1_tags not in STEP1_TAG_MODES:
@@ -636,8 +636,18 @@ def make_ollama_extractor(ollama_url: str, model: str, graph: Mapping[str, Any],
 
     tag_chat = make_ollama_chat(ollama_url, model, tag_link_system_prompt(graph, tag_prompt), think, timeout)
     verify_chat = (make_ollama_chat(ollama_url, model, tag_verify_system_prompt(graph), think, timeout)
-                   if step1_tags == "verify" else None)
+                   if step1_tags in ("verify", "verify-all") else None)
     vocabulary = build_extraction_config(graph)["vocabulary"]
+
+    async def confirmed(text: str, name: str, label: str) -> bool:
+        """(개념, 라벨) 확인 호출 한 번(T-238). 응답이 JSON이 아니면 확인 못 한 것으로 버린다."""
+        reply = await verify_chat(tag_verify_user(text, name, label, graph))
+        try:
+            ans = parse_tag_verify(reply["message"]["content"])
+        except ValueError:
+            log.info("추출: '%s' → '%s' 확인 응답이 JSON이 아니라 버려요.", name, label)
+            return False
+        return tag_verified(ans, text, concept_names(name, graph), threshold) is None
 
     async def check_step1(text: str, rels: list[Any], ents: list[Any]) -> list[Any]:
         """1단계 태그 관계 처리(T-238). verify면 짝마다 확인 호출, 통과한 짝만 남긴 관계 목록."""
@@ -646,13 +656,7 @@ def make_ollama_extractor(ollama_url: str, model: str, graph: Mapping[str, Any],
         keep: list[tuple[str, str]] = []
         if verify_chat is not None:
             for name, label in step1_tag_relations(ents, rels, vocabulary):
-                reply = await verify_chat(tag_verify_user(text, name, label, graph))
-                try:
-                    ans = parse_tag_verify(reply["message"]["content"])
-                except ValueError:
-                    log.info("추출: '%s' → '%s' 확인 응답이 JSON이 아니라 버려요.", name, label)
-                    continue
-                if tag_verified(ans, text, concept_names(name, graph), threshold) is None:
+                if await confirmed(text, name, label):
                     keep.append((name, label))
         return drop_step1_tag_relations(rels, vocabulary, keep)
 
@@ -674,6 +678,8 @@ def make_ollama_extractor(ollama_url: str, model: str, graph: Mapping[str, Any],
                 continue
             names = concept_names(ent["name"], graph) if tag_prompt == "v2" else None
             picked, _ = select_tag_links(items, text, vocabulary, threshold, subject_names=names)
+            if step1_tags == "verify-all":  # 2단계 연결도 확인(T-238)
+                picked = [p for p in picked if await confirmed(text, ent["name"], p["label"])]
             e2, r2 = tag_link_additions(ent["name"], picked, graph)
             add_e += e2
             add_r += r2
