@@ -5,7 +5,7 @@ from pathlib import Path
 import pytest
 
 from app.config import load_common_graph
-from app.extract import TAG_LINK_MARK, build_extraction_config
+from app.extract import TAG_LINK_MARK, TAG_VERIFY_MARK, build_extraction_config
 from tools import ab_extract as ab
 
 REPO_ROOT = Path(__file__).resolve().parents[2]
@@ -408,13 +408,17 @@ def test_apply_steps_tag_prompt_v2_checks_subject_and_lists_links(vocab, graph):
 
 
 def test_tag_labels_fixture_is_well_formed(vocab):
-    """손 판정 파일(T-236): 청크는 고정본에, 라벨은 통제 어휘에, 같은 (청크, 개념, 태그)는 한 번."""
+    """손 판정 파일(T-236, T-238 홀드아웃 더함): 청크는 고정본·홀드아웃에, 라벨은 통제 어휘에, 같은 (청크, 개념, 태그)는 한 번."""
     data = json.loads(ab.TAG_LABELS.read_text(encoding="utf-8"))
-    chunks = {c["id"] for c in json.loads(ab.FIXTURE.read_text(encoding="utf-8"))["chunks"]}
+    tune = {c["id"] for c in json.loads(ab.FIXTURE.read_text(encoding="utf-8"))["chunks"]}
+    hold = {c["id"] for c in json.loads(ab.HOLDOUT_FIXTURE.read_text(encoding="utf-8"))["chunks"]}
     labels = data["labels"]
-    assert len(labels) == 90 and sum(x["ok"] for x in labels) == 49
-    assert all(x["chunk"] in chunks and x["label"] in vocab and isinstance(x["ok"], bool) for x in labels)
-    assert {x["from"] for x in labels} == {"2단계 v1", "2단계 v2", "1단계(한 번 추출)", "1단계(2단계 실행)"}
+    assert len(labels) == 143 and sum(x["ok"] for x in labels) == 87
+    assert all(x["chunk"] in tune | hold and x["label"] in vocab and isinstance(x["ok"], bool) for x in labels)
+    assert {x["from"] for x in labels} == {"2단계 v1", "2단계 v2", "1단계(한 번 추출)", "1단계(2단계 실행)",
+                                          "홀드아웃 2단계 v2(T-238)"}
+    held = [x for x in labels if x["chunk"] in hold]
+    assert len(held) == 53 and all(x["from"] == "홀드아웃 2단계 v2(T-238)" for x in held)
     assert len(ab.load_tag_labels()) == len(labels)  # 같은 (청크, 개념, 태그)는 한 번
     assert all(x.get("why") for x in labels if not x["ok"])  # 틀린 것엔 이유
     assert len(ab.load_tag_labels()) == len(labels)
@@ -581,5 +585,138 @@ def test_run_ab_two_steps_stops_without_row_when_mac_drops_in_step2(tmp_path):
         fake.die_on_call = 3  # 데움 1 → 1단계 1 → 2단계에서 끊김
         ab.run_ab(["m"], [False], 2, tmp_path, base=fake.url, steps=["two"])
         assert ab._load_rows(tmp_path / "rows.jsonl") == []
+    finally:
+        fake.stop()
+
+
+# ── 1단계 태그 관계 처리(T-238) ─────────────────────────
+
+
+def test_combo_key_step1_tags_suffix():
+    assert ab.combo_key("m", False, steps="two", tag_prompt="v2") == "m think=off steps=two tag=v2"  # keep은 그대로
+    assert ab.combo_key("m", False, steps="two", tag_prompt="v2", step1_tags="verify") == "m think=off steps=two tag=v2 s1=verify"
+    assert ab.combo_key("m", False, steps="two", step1_tags="drop") == "m think=off steps=two s1=drop"
+    assert ab.combo_key("m", False, steps="two", tag_prompt="v2", step1_tags="verify-all",
+                        verify_prompt="v2") == "m think=off steps=two tag=v2 s1=verify-all vp=v2"
+    assert ab.combo_key("m", False, steps="two", step1_tags="drop", verify_prompt="v2") == "m think=off steps=two s1=drop"
+    assert ab.combo_key("m", False, steps="two", verify_prompt="v2") == "m think=off steps=two"  # keep엔 확인 없음
+
+
+def test_apply_steps_step1_tags_verify_and_drop(vocab, graph):
+    text = "몬스터파크는 하루 7회까지 클리어 가능. 버닝 단계가 높을수록 경험치 증가."
+    ents = [{"name": "몬스터파크", "type": "게임시스템"}, {"name": "버닝 필드", "type": "게임시스템"}]
+    rels = [{"source": "몬스터파크", "target": "기간당 한도", "description": "하루 7회"},
+            {"source": "버닝 필드", "target": "기간당 한도", "description": "하루"}]
+    row = {**_two_row([], ents=ents), "relationshipsRaw": rels, "tagPrompt": "v2"}
+    _, out, info = ab.apply_steps(row, text, vocab, graph)
+    assert len(out) == 2 and "step1Kept" not in info  # keep(줄에 step1Tags 없음)
+    _, out, info = ab.apply_steps({**row, "step1Tags": "drop"}, text, vocab, graph)
+    assert out == [] and (info["step1Pairs"], info["step1Kept"]) == (2, 0)
+    verify = [
+        {"entity": "몬스터파크", "label": "기간당 한도", "seconds": 1.0,
+         "content": json.dumps({"ok": True, "confidence": 0.95, "evidence": "하루 7회까지", "subject": "몬스터파크"},
+                               ensure_ascii=False)},
+        {"entity": "버닝 필드", "label": "기간당 한도", "seconds": 1.0,
+         "content": json.dumps({"ok": True, "confidence": 0.95, "evidence": "하루 7회까지", "subject": "몬스터파크"},
+                               ensure_ascii=False)},  # 다른 개념 이야기
+    ]
+    _, out, info = ab.apply_steps({**row, "step1Tags": "verify", "step1Verify": verify}, text, vocab, graph)
+    assert out == rels[:1] and (info["step1Pairs"], info["step1Kept"]) == (2, 1)
+    verify[0] = {**verify[0], "content": "", "error": "ReadTimeout"}  # 확인 실패한 짝도 버림
+    _, out, _ = ab.apply_steps({**row, "step1Tags": "verify", "step1Verify": verify}, text, vocab, graph)
+    assert out == []
+
+
+def test_run_ab_step1_tags_verify_reuses_keep_rows_and_drop_needs_no_model(tmp_path):
+    """--step1-tags verify --reuse-step1: 같은 2단계 판본 keep 줄을 통째로 다시 쓰고 확인 호출만. drop은 모델 호출 없음."""
+    from tests.test_extract_worker import FakeOllama
+
+    fake = FakeOllama()
+    text0 = json.loads(ab.FIXTURE.read_text(encoding="utf-8"))["chunks"][0]["text"]
+    fake.extraction = {"entities": [{"name": "레벨", "type": "게임시스템"}],
+                       "relationships": [{"source": "레벨", "target": "단계적 해금", "description": "레벨 단계"}]}
+    fake.tag_content = lambda t, concept: json.dumps({"tags": []})
+    fake.start()
+    try:
+        ab.run_ab(["m"], [False], 2, tmp_path, base=fake.url, steps=["two"], tag_prompt="v2")
+        n = len(fake.chat_calls)
+        ab.run_ab(["m"], [False], 2, tmp_path, base=fake.url, steps=["two"], tag_prompt="v2",
+                  step1_tags="drop", reuse_step1=True)
+        assert len(fake.chat_calls) == n  # 데움도 없음
+        ab.run_ab(["m"], [False], 2, tmp_path, base=fake.url, steps=["two"], tag_prompt="v2",
+                  step1_tags="verify", reuse_step1=True)
+        new = fake.chat_calls[n:]
+        verify = [c for c in new if c["messages"][0]["content"].startswith(TAG_VERIFY_MARK)]
+        assert len(new) == 1 + 2 and len(verify) == 2  # 데움 1 + 청크마다 확인 1(1·2단계 다시 안 부름)
+        assert "[개념] 레벨\n[구조] 단계적 해금" in verify[0]["messages"][1]["content"]
+        rows = {r["combo"]: r for r in ab._load_rows(tmp_path / "rows.jsonl")}
+        v = rows["m think=off steps=two tag=v2 s1=verify vp=v2"]
+        assert v["step1Tags"] == "verify" and v["tagPrompt"] == "v2" and len(v["step1Verify"]) == 1
+        assert v["verifyPrompt"] == "v2" and "[개념]의 일부" in verify[0]["messages"][0]["content"]  # 기본 확인 판본 v2
+        assert rows["m think=off steps=two tag=v2 s1=drop"]["step1Tags"] == "drop"
+        _, summaries, _ = ab.report(tmp_path, 2)
+        # 가짜 확인 답의 근거(앞 12자)가 원문에 있고 subject = 개념 → verify는 keep과 같고, drop은 연결 없음
+        assert summaries["m think=off steps=two tag=v2 s1=verify vp=v2"]["linkedSystems"] == 2
+        assert summaries["m think=off steps=two tag=v2"]["linkedSystems"] == 2
+        assert summaries["m think=off steps=two tag=v2 s1=drop"]["linkedSystems"] == 0
+        assert text0  # 고정본 첫 청크를 썼다
+    finally:
+        fake.stop()
+
+
+def test_main_rejects_unknown_step1_tags(tmp_path):
+    with pytest.raises(SystemExit):
+        ab.main(["--step1-tags", "all", "--out", str(tmp_path)])
+    with pytest.raises(SystemExit):
+        ab.main(["--step1-tags", "verify", "--verify-prompt", "v9", "--out", str(tmp_path)])
+
+
+def test_holdout_fixture_is_separate_from_tuning_fixture():
+    """홀드아웃(T-238): 가이드 20개 첫 청크, 규칙 고를 때 쓴 고정본과 청크가 겹치지 않는다."""
+    hold = json.loads(ab.HOLDOUT_FIXTURE.read_text(encoding="utf-8"))["chunks"]
+    tune = {c["id"] for c in json.loads(ab.FIXTURE.read_text(encoding="utf-8"))["chunks"]}
+    assert len(hold) == 20 and [c["id"] for c in hold] == [f"guide-{i}-0" for i in ab.HOLDOUT_GUIDE_IDS]
+    assert not tune & {c["id"] for c in hold} and all(0 < len(c["text"]) <= 1200 for c in hold)
+
+
+def test_apply_steps_verify_all_filters_step2_links(vocab, graph):
+    text = "몬스터파크는 하루 7회까지 클리어 가능. 버닝 단계가 높을수록 경험치 증가."
+    step2 = [{"entity": "몬스터파크", "seconds": 1.0, "content": json.dumps({"tags": [
+        {"label": "기간당 한도", "confidence": 0.9, "evidence": "하루 7회까지", "subject": "몬스터파크"},
+        {"label": "최소 요구 조건", "confidence": 0.9, "evidence": "클리어 가능", "subject": "몬스터파크"}]},
+        ensure_ascii=False)}]
+    row = {**_two_row(step2, ents=[{"name": "몬스터파크", "type": "게임시스템"}]), "tagPrompt": "v2",
+           "step1Tags": "verify-all", "step1Verify": [],
+           "step2Verify": [{"entity": "몬스터파크", "label": "기간당 한도", "seconds": 1.0, "content": json.dumps(
+               {"ok": True, "confidence": 0.9, "evidence": "하루 7회까지", "subject": "몬스터파크"}, ensure_ascii=False)},
+               {"entity": "몬스터파크", "label": "최소 요구 조건", "seconds": 1.0, "content": '{"ok": false}'}]}
+    _, rels, info = ab.apply_steps(row, text, vocab, graph)
+    assert [r["target"] for r in rels] == ["기간당 한도"] and info["why"]["verify"] == 1
+    assert info["links"] == [["몬스터파크", "기간당 한도"]]
+    assert "·1 |" in ab.format_step_table({"k": ab.summarize_steps([{**row, "chunk": "c", "metrics": {"entities": 1}, "step2Info": info}])})
+
+
+def test_run_ab_verify_all_reuses_verify_rows(tmp_path):
+    """verify-all --reuse-step1: verify 줄의 1단계 확인을 다시 쓰고, 2단계 연결 중 1단계에서 확인 안 한 짝만 부른다."""
+    from tests.test_extract_worker import FakeOllama
+
+    fake = FakeOllama()
+    fake.extraction = {"entities": [{"name": "레벨", "type": "게임시스템"}],
+                       "relationships": [{"source": "레벨", "target": "확률형 강화", "description": "확률"}]}
+    fake.start()  # 2단계 기본 답 = 확률형 강화(1단계와 같은 짝) → 1단계 확인을 다시 씀
+    try:
+        ab.run_ab(["m"], [False], 2, tmp_path, base=fake.url, steps=["two"], tag_prompt="v2")
+        ab.run_ab(["m"], [False], 2, tmp_path, base=fake.url, steps=["two"], tag_prompt="v2",
+                  step1_tags="verify", reuse_step1=True)
+        n = len(fake.chat_calls)
+        ab.run_ab(["m"], [False], 2, tmp_path, base=fake.url, steps=["two"], tag_prompt="v2",
+                  step1_tags="verify-all", reuse_step1=True)
+        new = fake.chat_calls[n:]
+        assert len(new) == 1  # 데움만(1단계 확인 재사용, 2단계 짝은 이미 확인됨)
+        rows = {r["combo"]: r for r in ab._load_rows(tmp_path / "rows.jsonl")}
+        v = rows["m think=off steps=two tag=v2 s1=verify-all vp=v2"]
+        assert v["step1Tags"] == "verify-all" and len(v["step1Verify"]) == 1 and v["step2Verify"] == []
+        _, summaries, _ = ab.report(tmp_path, 2)
+        assert summaries["m think=off steps=two tag=v2 s1=verify-all vp=v2"]["linkedSystems"] == 2
     finally:
         fake.stop()

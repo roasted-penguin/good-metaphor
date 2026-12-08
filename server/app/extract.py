@@ -569,3 +569,137 @@ def merge_tag_links(entities: Iterable[Mapping[str, Any]], relationships: Iterab
             rels.append(dict(r))
             added += 1
     return ents, rels, added
+
+
+# --- 1단계 태그 관계 확인(T-238) ---
+# T-236 밤 실측: 2단계 v2 결과 전체의 손 판정 정밀도 31/45(69%) 중 틀린 14개 가운데 9개가 1단계(추출 한 번)가 직접 만든
+# 게임 개념 → 추상구조 관계였다(같은 청크의 다른 개념 이야기를 근거로 씀, 행사 진행 기간을 시간대·기간 한도로 봄).
+# 1단계 관계에는 근거 구절도 대상(subject)도 없어 2단계 v2처럼 거를 수 없으니, 관계마다 짧은 확인 호출을 한 번 더 한다:
+# "이 개념 자체의 규칙이 이 구조와 맞는지, 근거 구절과 그 구절의 대상은 무엇인지". ok이고 확신이 문턱 이상이고 근거가
+# 입력에 그대로 있고 subject가 그 개념(이름·별칭)과 맞을 때만 관계를 남긴다. 확인을 못 하면(응답이 JSON이 아님 등) 버린다
+# (틀린 태그 연결은 없는 연결보다 나쁘다, T-236 메인 판정).
+# 판본: keep = 1단계 관계 그대로(T-233·T-236), verify = 위 확인, drop = 1단계 태그 관계를 모두 버리고 2단계만,
+# verify-all = verify에 더해 2단계 v2가 고른 연결도 같은 확인을 거친다(2단계 v2 몫 정밀도 76%를 받치려고).
+# 실측(2026-12-09, 고정본 20 + 홀드아웃 20청크, 손 판정 미판정 0): keep 70% → verify-all(확인 v2) 90%(고정본 86%·홀드아웃
+# 92%), 맞는 연결이 있는 게임시스템 38 → 29/108, 틀린 연결 29 → 6. 정밀도 관문(≥ 80%)을 두 셋 모두 넘은 조합은 verify-all뿐이라
+# 운영 기본을 verify-all로(EXTRACT_STEP1_TAGS=keep이면 T-236 그대로). 확인 호출만큼 청크당 약 45초 더 든다.
+STEP1_TAG_MODES = ("keep", "verify", "drop", "verify-all")
+DEFAULT_STEP1_TAGS = "verify-all"
+TAG_VERIFY_MARK = "[태그 확인]"  # system 프롬프트 첫머리 표지(테스트 가짜 Ollama가 알아본다)
+# 확인 프롬프트 판본(T-238). v1 = 처음 판. 고정본에서 맞는 연결도 많이 버렸다(레벨 달성으로 열리는 기능을 단계적 해금으로
+# 안 봄, 하위 항목(초급 던전·15성 이상)을 subject로 써 개념 이름과 안 맞음). v2 = 그 두 가지를 규칙으로 더한 판(운영 기본).
+# verify-all 기준 v1 → v2: 정밀도 86% → 90%, 맞는 연결 게임시스템 22 → 29/108. EXTRACT_VERIFY_PROMPT=v1이면 처음 판.
+TAG_VERIFY_VARIANTS = ("v1", "v2")
+DEFAULT_TAG_VERIFY = "v2"
+
+
+def tag_verify_system_prompt(graph: Mapping[str, Any], variant: str = DEFAULT_TAG_VERIFY) -> str:
+    """1단계 태그 관계 확인 system 프롬프트: (개념, 구조 라벨) 하나 → ok·confidence·evidence·subject(JSON)."""
+    if variant not in TAG_VERIFY_VARIANTS:
+        raise ValueError(f"태그 확인 프롬프트 판본은 {', '.join(TAG_VERIFY_VARIANTS)} 중 하나예요: {variant!r}")
+    v2 = variant == "v2"
+    return "\n".join([
+        f"{TAG_VERIFY_MARK} 너는 메이플스토리 문서에서 뽑은 '게임 개념 → 구조' 연결 하나가 [입력] 글로 뒷받침되는지 확인한다.",
+        "근거는 [입력] 글뿐이다. 게임 지식으로 짐작하지 않는다.",
+        "[개념] 자체의 규칙·조건·비용·제한이 [구조] 설명과 맞을 때만 ok를 true로 한다.",
+        "같은 글에 나온 다른 콘텐츠·아이템·시스템의 규칙이면 false다. [입력]이 [개념]을 이름만 나열하면 false다.",
+        "행사·이벤트를 언제까지 진행하는지(진행 기간)는 매일 정해진 시간대나 기간마다 정한 횟수 한도가 아니다.",
+        *([
+            "[구조] 설명의 핵심만 맞으면 된다. 표 한 줄이나 짧은 안내 문장이어도 [개념]의 규칙이면 ok다.",
+            "레벨·전직·퀘스트 같은 앞 단계를 달성해야 [개념]을 쓸 수 있거나, [개념]을 달성해야 다른 기능이 열리면 단계적 해금에 맞는다.",
+        ] if v2 else []),
+        "confidence는 0~1 사이 숫자(입력이 분명히 말하면 0.9 이상, 짐작이면 0.5 이하).",
+        "evidence는 그렇게 판단한 입력 구절을 한 글자도 바꾸지 않고 옮긴다(60자 이내).",
+        "subject는 그 evidence 구절이 규칙을 말하는 대상의 이름을 입력에 쓰인 글자 그대로 쓴다.",
+        *([
+            "규칙의 대상이 [개념]의 일부(층·난이도·등급·강화 구간·포인트)이면 subject에 [개념] 이름을 쓴다. 다른 콘텐츠·시스템이면 그 이름을 쓴다.",
+        ] if v2 else []),
+        'JSON 객체 하나만 출력한다: {"ok": true, "confidence": 0.0, "evidence": "...", "subject": "..."}',
+        "",
+        "[통제 어휘]",
+        *tag_lines(graph.get("tags", [])),
+    ])
+
+
+def tag_verify_user(text: str, entity_name: str, label: str, graph: Mapping[str, Any]) -> str:
+    """확인 user 글: 청크 원문 + 개념 이름 + 구조 라벨과 설명(통제 어휘 desc)."""
+    desc = {t["label"]: t.get("desc") or "" for t in vocabulary_tags(graph.get("tags", []))}.get(label, "")
+    return "\n".join([
+        "[입력]", str(text), "",
+        f"[개념] {entity_name}",
+        f"[구조] {label}" + (f": {desc}" if desc else ""),
+    ])
+
+
+def step1_tag_relations(entities: Iterable[Mapping[str, Any]], relationships: Iterable[Mapping[str, Any]],
+                        vocabulary: Iterable[str]) -> list[tuple[str, str]]:
+    """1단계 결과(filter_extraction 뒤)의 게임 개념 → 추상구조 관계 짝 [(개념 정규화 이름, 통제 어휘 라벨)](처음 나온 순서, 중복 하나로).
+
+    한 끝만 통제 어휘 라벨인 관계를 센다(둘 다 라벨이거나 둘 다 아니면 태그 관계가 아님)."""
+    labels = {_norm_name(v): v for v in vocabulary}
+    _, rels = filter_extraction(entities, relationships, vocabulary)
+    out: list[tuple[str, str]] = []
+    for r in rels:
+        a, b = _norm_name(_get(r, "src_id", "source")), _norm_name(_get(r, "tgt_id", "target"))
+        if (a in labels) == (b in labels) or not a or not b:
+            continue
+        pair = (b, labels[a]) if a in labels else (a, labels[b])
+        if pair not in out:
+            out.append(pair)
+    return out
+
+
+def parse_tag_verify(content: str) -> dict[str, Any]:
+    """확인 응답 → {"ok", "confidence", "evidence", "subject"}. JSON 객체가 아니면 ValueError(코드 펜스 안을 먼저 읽는다)."""
+    s = (content or "").strip()
+    fenced = [m.strip() for m in re.findall(r"```(?:json|JSON)?\s*(.*?)```", s, flags=re.S)]
+    i, j = s.find("{"), s.rfind("}")
+    for cand in (*fenced, s, s[i:j + 1] if 0 <= i < j else ""):
+        if not cand:
+            continue
+        try:
+            data = json.loads(cand)
+        except ValueError:
+            continue
+        if isinstance(data, dict):
+            break
+    else:
+        raise ValueError("태그 확인 응답이 JSON 객체가 아니에요.")
+    try:
+        conf = float(data.get("confidence"))
+    except (TypeError, ValueError):
+        conf = 0.0
+    ok = data.get("ok")
+    return {"ok": ok is True or str(ok).strip().lower() == "true", "confidence": conf,
+            "evidence": str(data.get("evidence") or "").strip(), "subject": str(data.get("subject") or "").strip()}
+
+
+def tag_verified(answer: Mapping[str, Any], text: str, names: Iterable[str],
+                 threshold: float = TAG_LINK_THRESHOLD) -> str | None:
+    """확인 답을 쓸지. 쓰면 None, 아니면 버린 이유(not_ok·low·evidence·subject)."""
+    if not answer.get("ok"):
+        return "not_ok"
+    if float(answer.get("confidence") or 0) < threshold:
+        return "low"
+    ev = _flat(answer.get("evidence"))
+    if not ev or ev not in _flat(text):
+        return "evidence"
+    if not subject_matches(answer.get("subject"), names):
+        return "subject"
+    return None
+
+
+def drop_step1_tag_relations(relationships: Iterable[Mapping[str, Any]], vocabulary: Iterable[str],
+                             keep: Iterable[tuple[str, str]] = ()) -> list[Any]:
+    """게임 개념 ↔ 통제 어휘 라벨 관계 중 keep(개념 정규화 이름, 라벨)에 없는 것을 뺀 관계 목록. 다른 관계는 그대로."""
+    labels = {_norm_name(v): v for v in vocabulary}
+    keep_set = {(n, _norm_name(lab)) for n, lab in keep}
+    out = []
+    for r in relationships:
+        a, b = _norm_name(_get(r, "src_id", "source")), _norm_name(_get(r, "tgt_id", "target"))
+        if (a in labels) != (b in labels) and a and b:
+            pair = (b, a) if a in labels else (a, b)
+            if pair not in keep_set:
+                continue
+        out.append(r)
+    return out
