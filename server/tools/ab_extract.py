@@ -65,7 +65,7 @@ if str(SERVER_DIR) not in sys.path:
 from app.extract import (  # noqa: E402
     DEFAULT_PROMPT, DEFAULT_STEP1_TAGS, DEFAULT_TAG_PROMPT, ENTITY_TYPES, PROMPT_VARIANTS, STEP1_TAG_MODES,
     TAG_LINK_THRESHOLD, TAG_PROMPT_VARIANTS, _examples, _norm_name, _norm_type, build_extraction_config, concept_names,
-    drop_step1_tag_relations, filter_example_copies, filter_extraction, parse_tag_links, parse_tag_verify,
+    DEFAULT_TAG_VERIFY, TAG_VERIFY_VARIANTS, drop_step1_tag_relations, filter_example_copies, filter_extraction, parse_tag_links, parse_tag_verify,
     select_tag_links, step1_tag_relations, tag_link_additions, tag_link_system_prompt, tag_link_targets, tag_link_user,
     tag_verified, tag_verify_system_prompt, tag_verify_user,
 )
@@ -447,7 +447,7 @@ def should_abort(err: BaseException) -> bool:
 
 
 def combo_key(model: str, think: bool, prompt: str = DEFAULT_PROMPT, steps: str = "one",
-              tag_prompt: str = "v1", step1_tags: str = "keep") -> str:
+              tag_prompt: str = "v1", step1_tags: str = "keep", verify_prompt: str = DEFAULT_TAG_VERIFY) -> str:
     """조합 키. v1(기본) 프롬프트·한 단계는 T-413·T-185 결과 줄과 같은 키를 쓰려고 접미사를 붙이지 않는다.
     2단계 프롬프트가 v1이 아니면(T-236, 운영 기본 v2여도) " tag=v2"가 붙는다(한 단계에는 2단계 프롬프트가 없어 붙이지 않음)."""
     key = f"{model} think={'on' if think else 'off'}"
@@ -458,7 +458,11 @@ def combo_key(model: str, think: bool, prompt: str = DEFAULT_PROMPT, steps: str 
     key += f" steps={steps}"
     if tag_prompt != "v1":  # T-233 줄 키를 그대로 두려고 v1 기준
         key += f" tag={tag_prompt}"
-    return key if step1_tags == "keep" else f"{key} s1={step1_tags}"  # T-238, keep(T-236까지)은 접미사 없음
+    if step1_tags == "keep":  # T-238, keep(T-236까지)은 접미사 없음
+        return key
+    key += f" s1={step1_tags}"
+    # 확인 프롬프트 판본은 확인 호출이 있을 때만, v1이 아니면 붙인다
+    return key if verify_prompt == DEFAULT_TAG_VERIFY or step1_tags == "drop" else f"{key} vp={verify_prompt}"
 
 
 def apply_steps(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], graph: Mapping[str, Any],
@@ -796,7 +800,7 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
            early_stop: bool = True, prompts: Iterable[str] = (DEFAULT_PROMPT,),
            deadline: datetime | None = None, steps: Iterable[str] = ("one",),
            tag_prompt: str = DEFAULT_TAG_PROMPT, reuse_step1: bool = False, step1_tags: str = DEFAULT_STEP1_TAGS,
-           fixture: Path = FIXTURE) -> None:
+           fixture: Path = FIXTURE, verify_prompt: str = DEFAULT_TAG_VERIFY) -> None:
     """조합마다 청크를 차례로. early_stop이면 파싱 실패가 허용 수를 넘는 순간 그 조합을 멈춘다(관문 탈락 확정).
     느린 맥에서 청크마다 600초 타임아웃을 다 기다리지 않으려고 둔다(T-413).
 
@@ -829,14 +833,14 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
                 unload(other, base)
         for think, prompt, step in [(t, p, st) for t in thinks for p in prompts for st in steps]:
             s1 = step1_tags if step == "two" else "keep"
-            key = combo_key(model, think, prompt, step, tag_prompt, s1)
+            key = combo_key(model, think, prompt, step, tag_prompt, s1, verify_prompt)
             reuse: dict[str, Mapping[str, Any]] = {}
             src = combo_key(model, think, prompt, "two", "v1" if s1 == "keep" else tag_prompt)
             if reuse_step1 and step == "two" and src != key:
                 reuse = {r["chunk"]: r for r in _load_rows(rows_path)
                          if r["combo"] == src and not r.get("error") and "entitiesRaw" in r}
                 if s1 == "verify-all":  # 같은 청크의 verify 줄이 있으면 1단계 확인까지 다시 쓴다
-                    vkey = combo_key(model, think, prompt, "two", tag_prompt, "verify")
+                    vkey = combo_key(model, think, prompt, "two", tag_prompt, "verify", verify_prompt)
                     reuse.update({r["chunk"]: r for r in _load_rows(rows_path)
                                   if r["combo"] == vkey and not r.get("error") and "step1Verify" in r})
             todo = pending_chunks(chunks, _load_rows(rows_path), key)
@@ -849,7 +853,7 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
                 break
             chat = make_ollama_chat(base, model, systems[prompt], think)
             tag_chat = make_ollama_chat(base, model, tag_system, think) if step == "two" else None
-            verify_chat = (make_ollama_chat(base, model, tag_verify_system_prompt(graph), think)
+            verify_chat = (make_ollama_chat(base, model, tag_verify_system_prompt(graph, verify_prompt), think)
                            if step == "two" and s1 in ("verify", "verify-all") else None)
             stop = False
             # drop을 keep 줄에서 만들 때는 모델 호출이 없다(T-238). 그때는 모델을 올리지 않는다
@@ -882,7 +886,8 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
                         break
                     row = {"combo": key, "model": model, "think": think, "prompt": prompt, "steps": step,
                            "chunk": c["id"], **r,
-                           **({"tagPrompt": tag_prompt, "step1Tags": s1} if step == "two" else {})}
+                           **({"tagPrompt": tag_prompt, "step1Tags": s1} if step == "two" else {}),
+                           **({"verifyPrompt": verify_prompt} if s1 in ("verify", "verify-all") else {})}
                     with rows_path.open("a", encoding="utf-8") as f:
                         f.write(json.dumps(row, ensure_ascii=False) + "\n")
                     two = (f" (1단계 {r['step1Seconds']:.1f}초 + 2단계 {len(r['step2'])}회 {r['step2Seconds']:.1f}초)"
@@ -930,8 +935,8 @@ def report(out_dir: Path, limit: int | None = None,
             if info:
                 r["step2Info"] = info
         by_combo.setdefault(r["combo"], []).append(r)
-    order = [combo_key(m, t, p, st, tp, s1) for m in MODELS for t in THINKS for p in PROMPT_VARIANTS for st in STEPS
-             for tp in TAG_PROMPT_VARIANTS for s1 in STEP1_TAG_MODES]
+    order = [combo_key(m, t, p, st, tp, s1, vp) for m in MODELS for t in THINKS for p in PROMPT_VARIANTS for st in STEPS
+             for tp in TAG_PROMPT_VARIANTS for s1 in STEP1_TAG_MODES for vp in TAG_VERIFY_VARIANTS]
     order = list(dict.fromkeys(order))  # 한 단계는 2단계 판본과 상관없이 같은 키
     summaries = {k: summarize(by_combo[k]) for k in order + sorted(set(by_combo) - set(order)) if k in by_combo}
     mem_path = out_dir / "memory.json"
@@ -967,6 +972,8 @@ def main(argv: list[str] | None = None) -> int:
                     help="2단계 조합에서 같은 조합의 v1 2단계 줄이 있으면 1단계 원본을 다시 쓴다(2단계만 새로 부름, T-236)")
     ap.add_argument("--step1-tags", default=DEFAULT_STEP1_TAGS,
                     help=f"1단계 태그 관계 처리({','.join(STEP1_TAG_MODES)}, T-238). verify = 관계마다 확인 호출, drop = 2단계만")
+    ap.add_argument("--verify-prompt", default=DEFAULT_TAG_VERIFY,
+                    help=f"확인 호출 프롬프트 판본({','.join(TAG_VERIFY_VARIANTS)}, T-238). verify·verify-all에만 쓴다")
     ap.add_argument("--fixture", default=str(FIXTURE), help="청크 고정본 경로(기본: 규칙 고를 때 쓴 20청크)")
     ap.add_argument("--limit", type=int, default=20)
     ap.add_argument("--full", action="store_true", help="관문 탈락이 확정돼도 끝까지 돌린다(조기 중단 끔)")
@@ -995,6 +1002,8 @@ def main(argv: list[str] | None = None) -> int:
         bad = [x for x in steps if x not in STEPS]
         if bad:
             ap.error(f"--steps는 {','.join(STEPS)} 중에서 골라 주세요: {','.join(bad)}")
+        if args.verify_prompt not in TAG_VERIFY_VARIANTS:
+            ap.error(f"--verify-prompt는 {','.join(TAG_VERIFY_VARIANTS)} 중에서 골라 주세요: {args.verify_prompt}")
         if args.step1_tags not in STEP1_TAG_MODES:
             ap.error(f"--step1-tags는 {','.join(STEP1_TAG_MODES)} 중에서 골라 주세요: {args.step1_tags}")
         if args.tag_prompt not in TAG_PROMPT_VARIANTS:
@@ -1006,7 +1015,7 @@ def main(argv: list[str] | None = None) -> int:
         run_ab([m.strip() for m in args.models.split(",") if m.strip()], thinks, args.limit, out_dir, args.ollama,
                early_stop=not args.full, prompts=prompts, deadline=deadline, steps=steps,
                tag_prompt=args.tag_prompt, reuse_step1=args.reuse_step1, step1_tags=args.step1_tags,
-               fixture=Path(args.fixture))
+               fixture=Path(args.fixture), verify_prompt=args.verify_prompt)
     table, _, best = report(out_dir, args.limit, args.tag_threshold, Path(args.fixture))
     print(table)
     print(f"기본값 후보: {best or '없음(관문을 넘은 조합 없음, 지금 기본값 유지)'}")

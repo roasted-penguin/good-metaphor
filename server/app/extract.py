@@ -583,19 +583,33 @@ def merge_tag_links(entities: Iterable[Mapping[str, Any]], relationships: Iterab
 STEP1_TAG_MODES = ("keep", "verify", "drop", "verify-all")
 DEFAULT_STEP1_TAGS = "keep"
 TAG_VERIFY_MARK = "[태그 확인]"  # system 프롬프트 첫머리 표지(테스트 가짜 Ollama가 알아본다)
+# 확인 프롬프트 판본(T-238). v1 = 처음 판. 고정본에서 맞는 연결도 많이 버렸다(레벨 달성으로 열리는 기능을 단계적 해금으로
+# 안 봄, 하위 항목(초급 던전·15성 이상)을 subject로 써 개념 이름과 안 맞음). v2 = 그 두 가지를 규칙으로 더한 판.
+TAG_VERIFY_VARIANTS = ("v1", "v2")
+DEFAULT_TAG_VERIFY = "v1"
 
 
-def tag_verify_system_prompt(graph: Mapping[str, Any]) -> str:
+def tag_verify_system_prompt(graph: Mapping[str, Any], variant: str = DEFAULT_TAG_VERIFY) -> str:
     """1단계 태그 관계 확인 system 프롬프트: (개념, 구조 라벨) 하나 → ok·confidence·evidence·subject(JSON)."""
+    if variant not in TAG_VERIFY_VARIANTS:
+        raise ValueError(f"태그 확인 프롬프트 판본은 {', '.join(TAG_VERIFY_VARIANTS)} 중 하나예요: {variant!r}")
+    v2 = variant == "v2"
     return "\n".join([
         f"{TAG_VERIFY_MARK} 너는 메이플스토리 문서에서 뽑은 '게임 개념 → 구조' 연결 하나가 [입력] 글로 뒷받침되는지 확인한다.",
         "근거는 [입력] 글뿐이다. 게임 지식으로 짐작하지 않는다.",
         "[개념] 자체의 규칙·조건·비용·제한이 [구조] 설명과 맞을 때만 ok를 true로 한다.",
         "같은 글에 나온 다른 콘텐츠·아이템·시스템의 규칙이면 false다. [입력]이 [개념]을 이름만 나열하면 false다.",
         "행사·이벤트를 언제까지 진행하는지(진행 기간)는 매일 정해진 시간대나 기간마다 정한 횟수 한도가 아니다.",
+        *([
+            "[구조] 설명의 핵심만 맞으면 된다. 표 한 줄이나 짧은 안내 문장이어도 [개념]의 규칙이면 ok다.",
+            "레벨·전직·퀘스트 같은 앞 단계를 달성해야 [개념]을 쓸 수 있거나, [개념]을 달성해야 다른 기능이 열리면 단계적 해금에 맞는다.",
+        ] if v2 else []),
         "confidence는 0~1 사이 숫자(입력이 분명히 말하면 0.9 이상, 짐작이면 0.5 이하).",
         "evidence는 그렇게 판단한 입력 구절을 한 글자도 바꾸지 않고 옮긴다(60자 이내).",
         "subject는 그 evidence 구절이 규칙을 말하는 대상의 이름을 입력에 쓰인 글자 그대로 쓴다.",
+        *([
+            "규칙의 대상이 [개념]의 일부(층·난이도·등급·강화 구간·포인트)이면 subject에 [개념] 이름을 쓴다. 다른 콘텐츠·시스템이면 그 이름을 쓴다.",
+        ] if v2 else []),
         'JSON 객체 하나만 출력한다: {"ok": true, "confidence": 0.0, "evidence": "...", "subject": "..."}',
         "",
         "[통제 어휘]",

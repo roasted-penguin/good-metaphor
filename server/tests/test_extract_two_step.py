@@ -28,6 +28,7 @@ from app.extract import (
     DEFAULT_STEP1_TAGS,
     STEP1_TAG_MODES,
     TAG_VERIFY_MARK,
+    TAG_VERIFY_VARIANTS,
     drop_step1_tag_relations,
     parse_tag_verify,
     step1_tag_relations,
@@ -294,3 +295,13 @@ def test_drop_step1_tag_relations_keeps_listed_and_other_relations(vocab):
     assert out == rels[1:]
     assert drop_step1_tag_relations(rels, vocab) == rels[2:]  # keep 없으면 태그 관계 모두 버림
     assert len(rels) == 3
+
+
+def test_tag_verify_prompt_v2_adds_gate_and_part_subject_rules(graph):
+    assert TAG_VERIFY_VARIANTS == ("v1", "v2")
+    v1, v2 = tag_verify_system_prompt(graph, "v1"), tag_verify_system_prompt(graph, "v2")
+    assert v1 == tag_verify_system_prompt(graph) and v2.startswith(TAG_VERIFY_MARK)
+    assert "단계적 해금에 맞는다" in v2 and "단계적 해금에 맞는다" not in v1
+    assert "[개념]의 일부" in v2 and "[개념]의 일부" not in v1 and "진행 기간" in v2
+    with pytest.raises(ValueError):
+        tag_verify_system_prompt(graph, "v3")

@@ -596,6 +596,10 @@ def test_combo_key_step1_tags_suffix():
     assert ab.combo_key("m", False, steps="two", tag_prompt="v2") == "m think=off steps=two tag=v2"  # keep은 그대로
     assert ab.combo_key("m", False, steps="two", tag_prompt="v2", step1_tags="verify") == "m think=off steps=two tag=v2 s1=verify"
     assert ab.combo_key("m", False, steps="two", step1_tags="drop") == "m think=off steps=two s1=drop"
+    assert ab.combo_key("m", False, steps="two", tag_prompt="v2", step1_tags="verify-all",
+                        verify_prompt="v2") == "m think=off steps=two tag=v2 s1=verify-all vp=v2"
+    assert ab.combo_key("m", False, steps="two", step1_tags="drop", verify_prompt="v2") == "m think=off steps=two s1=drop"
+    assert ab.combo_key("m", False, steps="two", verify_prompt="v2") == "m think=off steps=two"  # keep엔 확인 없음
 
 
 def test_apply_steps_step1_tags_verify_and_drop(vocab, graph):
@@ -662,6 +666,8 @@ def test_run_ab_step1_tags_verify_reuses_keep_rows_and_drop_needs_no_model(tmp_p
 def test_main_rejects_unknown_step1_tags(tmp_path):
     with pytest.raises(SystemExit):
         ab.main(["--step1-tags", "all", "--out", str(tmp_path)])
+    with pytest.raises(SystemExit):
+        ab.main(["--step1-tags", "verify", "--verify-prompt", "v9", "--out", str(tmp_path)])
 
 
 def test_holdout_fixture_is_separate_from_tuning_fixture():
