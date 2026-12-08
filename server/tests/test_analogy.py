@@ -24,8 +24,9 @@ TOKEN = {"X-Install-Token": "install-a"}
 def _settings(**kw):
     from app.config import Settings
 
+    # 키워드 LLM 흐름까지 보는 테스트들이라 질의는 keywords로 고정한다(기본 sentence는 test_rank_mode.py, T-183)
     base = dict(gemini_api_key=None, workspace="common_maplestory", workspace_version="v1",
-                rate_limit_per_min=30, common_graph_path=str(COMMON_GRAPH))
+                rate_limit_per_min=30, common_graph_path=str(COMMON_GRAPH), query_mode="keywords")
     base.update(kw)
     return Settings(**base)
 

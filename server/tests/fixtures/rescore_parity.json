@@ -1,0 +1,2180 @@
+{
+ "note": "tests/unit/rescore-parity.test.mjs가 만든다. 손으로 고치지 않는다(T-183)",
+ "graph": {
+  "cueWords": [
+   "메소",
+   "스타포스"
+  ],
+  "tagPenalty": {
+   "econ": 0.05
+  },
+  "tags": [
+   {
+    "id": "cap",
+    "label": "주기 상한",
+    "desc": "정해진 기간마다 횟수가 묶인다",
+    "examples": [
+     "API 분당 요청 상한",
+     "하루 인출 한도"
+    ]
+   },
+   {
+    "id": "risk",
+    "label": "손실 위험",
+    "desc": "시도하면 잃을 수 있다",
+    "examples": [
+     "레버리지 투자"
+    ]
+   },
+   {
+    "id": "econ",
+    "label": "시장 가격",
+    "desc": "수요와 공급으로 값이 정해진다"
+   }
+  ],
+  "nodes": [
+   {
+    "id": "boss",
+    "label": "주간 보스",
+    "facts": [
+     "주마다 한 번"
+    ],
+    "tags": [
+     "cap"
+    ],
+    "source": "common",
+    "aliases": [
+     "주보"
+    ]
+   },
+   {
+    "id": "star",
+    "label": "스타포스",
+    "facts": [
+     "실패하면 파괴될 수 있다"
+    ],
+    "tags": [
+     "risk"
+    ],
+    "source": "common",
+    "aliases": [
+     "프텍"
+    ],
+    "weakAliases": [
+     "펑"
+    ]
+   },
+   {
+    "id": "auction",
+    "label": "경매장",
+    "facts": [
+     "시세로 거래"
+    ],
+    "tags": [
+     "econ",
+     "cap"
+    ],
+    "source": "common",
+    "weakAliases": [
+     "세금"
+    ]
+   },
+   {
+    "id": "symbol",
+    "label": "아케인 심볼",
+    "facts": [
+     "하루 획득 상한"
+    ],
+    "tags": [
+     "cap",
+     "risk"
+    ],
+    "source": "common"
+   },
+   {
+    "id": "mule",
+    "label": "부캐",
+    "facts": [
+     "캐릭터 여럿"
+    ],
+    "tags": [],
+    "source": "common",
+    "aliases": [
+     "부캐"
+    ]
+   }
+  ],
+  "edges": []
+ },
+ "vecs": {
+  "tag:cap": [
+   -0.38602,
+   0.754712,
+   -0.757705,
+   -0.116276,
+   -0.305195,
+   -0.094208
+  ],
+  "tag:risk": [
+   -0.552994,
+   -0.407945,
+   0.205295,
+   -0.810256,
+   0.657038,
+   -0.883615
+  ],
+  "tag:econ": [
+   -0.241129,
+   -0.864518,
+   0.581063,
+   0.620354,
+   0.469907,
+   -0.813336
+  ],
+  "tag:cap#1": [
+   -0.950141,
+   0.851103,
+   0.987546,
+   0.078765,
+   -0.89421,
+   -0.260011
+  ],
+  "tag:cap#2": [
+   -0.007599,
+   -0.766272,
+   0.320801,
+   0.973989,
+   0.312399,
+   -0.79655
+  ],
+  "tag:risk#1": [
+   0.749172,
+   -0.180931,
+   0.314023,
+   -0.306664,
+   0.421298,
+   -0.023253
+  ],
+  "node:boss": [
+   -0.274821,
+   0.197192,
+   -0.215274,
+   -0.244881,
+   -0.454031,
+   0.774689
+  ],
+  "node:star": [
+   0.99871,
+   0.335577,
+   0.203596,
+   -0.997346,
+   0.488534,
+   -0.583511
+  ],
+  "node:auction": [
+   0.607661,
+   -0.368554,
+   -0.334152,
+   0.015081,
+   -0.737896,
+   -0.022343
+  ],
+  "node:symbol": [
+   -0.778729,
+   0.708764,
+   -0.90997,
+   0.584383,
+   0.895509,
+   0.097173
+  ]
+ },
+ "settings": {
+  "browser": {
+   "directWeight": 0.45,
+   "tagWeight": 0.55,
+   "tagPenalty": {
+    "econ": 0.02,
+    "risk": 0.01
+   },
+   "aliasBoost": 0.08
+  },
+  "top2": {
+   "directWeight": 0.3,
+   "tagWeight": 0.7,
+   "tagAgg": "top2mean",
+   "tagPenalty": {},
+   "aliasBoost": 0.05
+  },
+  "directOnly": {
+   "directWeight": 1,
+   "tagWeight": 0
+  }
+ },
+ "queries": [
+  {
+   "q": [
+    -0.459992,
+    0.534983,
+    0.540612,
+    0.77932,
+    -0.493602,
+    -0.732054
+   ],
+   "aliasText": ""
+  },
+  {
+   "q": [
+    0.592753,
+    -0.891601,
+    0.975706,
+    0.03176,
+    -0.819733,
+    0.588837
+   ],
+   "aliasText": "주보 돌고 왔다"
+  },
+  {
+   "q": [
+    -0.308606,
+    -0.120167,
+    -0.327955,
+    0.910504,
+    -0.127455,
+    0.044783
+   ],
+   "aliasText": "메소가 부족해서 세금이 아깝다"
+  },
+  {
+   "q": [
+    -0.284115,
+    0.728921,
+    -0.290405,
+    -0.179607,
+    -0.60855,
+    -0.408847
+   ],
+   "aliasText": "세금 신고 기간이다"
+  },
+  {
+   "q": [
+    -0.411425,
+    0.914268,
+    0.482356,
+    -0.589455,
+    -0.549881,
+    -0.447542
+   ],
+   "aliasText": "스타포스하다가 펑 났다",
+   "pool": [
+    "star",
+    "auction",
+    "mule"
+   ]
+  },
+  {
+   "q": [
+    -0.476338,
+    0.021533,
+    0.189489,
+    0.117268,
+    -0.219003,
+    -0.154222
+   ],
+   "aliasText": "셔틀주보는 아니다"
+  },
+  {
+   "q": [
+    0,
+    0,
+    0,
+    0,
+    0,
+    0
+   ],
+   "aliasText": "(부캐)"
+  }
+ ],
+ "cases": [
+  {
+   "setting": "browser",
+   "query": 0,
+   "ranked": [
+    {
+     "id": "symbol",
+     "score": 0.4563,
+     "direct": 0.0724,
+     "tag": "cap",
+     "tagSim": 0.7705
+    },
+    {
+     "id": "auction",
+     "score": 0.3488,
+     "direct": -0.1666,
+     "tag": "cap",
+     "tagSim": 0.7705
+    },
+    {
+     "id": "boss",
+     "score": 0.2979,
+     "direct": -0.2798,
+     "tag": "cap",
+     "tagSim": 0.7705
+    },
+    {
+     "id": "mule",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "star",
+     "score": -0.1406,
+     "direct": -0.3124,
+     "tag": null,
+     "tagSim": 0
+    }
+   ]
+  },
+  {
+   "setting": "browser",
+   "query": 1,
+   "ranked": [
+    {
+     "id": "auction",
+     "score": 0.286,
+     "direct": 0.5017,
+     "tag": "cap",
+     "tagSim": 0.1094
+    },
+    {
+     "id": "boss",
+     "score": 0.2085,
+     "direct": 0.1519,
+     "tag": "cap",
+     "tagSim": 0.1094
+    },
+    {
+     "id": "star",
+     "score": 0.1228,
+     "direct": -0.0975,
+     "tag": "risk",
+     "tagSim": 0.3131
+    },
+    {
+     "id": "mule",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "symbol",
+     "score": -0.216,
+     "direct": -0.8505,
+     "tag": "risk",
+     "tagSim": 0.3131
+    }
+   ]
+  },
+  {
+   "setting": "browser",
+   "query": 2,
+   "ranked": [
+    {
+     "id": "symbol",
+     "score": 0.4945,
+     "direct": 0.483,
+     "tag": "cap",
+     "tagSim": 0.5039
+    },
+    {
+     "id": "auction",
+     "score": 0.3867,
+     "direct": 0.0658,
+     "tag": "cap",
+     "tagSim": 0.5039
+    },
+    {
+     "id": "boss",
+     "score": 0.2777,
+     "direct": 0.0013,
+     "tag": "cap",
+     "tagSim": 0.5039
+    },
+    {
+     "id": "mule",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "star",
+     "score": -0.373,
+     "direct": -0.8289,
+     "tag": null,
+     "tagSim": 0
+    }
+   ]
+  },
+  {
+   "setting": "browser",
+   "query": 3,
+   "ranked": [
+    {
+     "id": "boss",
+     "score": 0.577,
+     "direct": 0.2525,
+     "tag": "cap",
+     "tagSim": 0.8425
+    },
+    {
+     "id": "symbol",
+     "score": 0.5345,
+     "direct": 0.158,
+     "tag": "cap",
+     "tagSim": 0.8425
+    },
+    {
+     "id": "auction",
+     "score": 0.5046,
+     "direct": 0.0917,
+     "tag": "cap",
+     "tagSim": 0.8425
+    },
+    {
+     "id": "star",
+     "score": 0.0054,
+     "direct": 0.0119,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "mule",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    }
+   ]
+  },
+  {
+   "setting": "browser",
+   "query": 4,
+   "ranked": [
+    {
+     "id": "auction",
+     "score": 0.352,
+     "direct": -0.2191,
+     "tag": "cap",
+     "tagSim": 0.8193
+    },
+    {
+     "id": "star",
+     "score": 0.2976,
+     "direct": 0.2408,
+     "tag": "risk",
+     "tagSim": 0.2086
+    },
+    {
+     "id": "mule",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    }
+   ]
+  },
+  {
+   "setting": "browser",
+   "query": 5,
+   "ranked": [
+    {
+     "id": "boss",
+     "score": 0.4855,
+     "direct": 0.0762,
+     "tag": "cap",
+     "tagSim": 0.8203
+    },
+    {
+     "id": "symbol",
+     "score": 0.4821,
+     "direct": 0.0686,
+     "tag": "cap",
+     "tagSim": 0.8203
+    },
+    {
+     "id": "auction",
+     "score": 0.3141,
+     "direct": -0.3046,
+     "tag": "cap",
+     "tagSim": 0.8203
+    },
+    {
+     "id": "mule",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "star",
+     "score": -0.1506,
+     "direct": -0.5784,
+     "tag": "risk",
+     "tagSim": 0.2094
+    }
+   ]
+  },
+  {
+   "setting": "browser",
+   "query": 6,
+   "ranked": [
+    {
+     "id": "mule",
+     "score": 0.08,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "boss",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "star",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "auction",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "symbol",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    }
+   ]
+  },
+  {
+   "setting": "top2",
+   "query": 0,
+   "ranked": [
+    {
+     "id": "boss",
+     "score": 0.4554,
+     "direct": -0.2798,
+     "tag": "cap",
+     "tagSim": 0.7705
+    },
+    {
+     "id": "auction",
+     "score": 0.3259,
+     "direct": -0.1666,
+     "tag": "cap",
+     "tagSim": 0.7705
+    },
+    {
+     "id": "symbol",
+     "score": 0.2665,
+     "direct": 0.0724,
+     "tag": "cap",
+     "tagSim": 0.7705
+    },
+    {
+     "id": "mule",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "star",
+     "score": -0.0937,
+     "direct": -0.3124,
+     "tag": null,
+     "tagSim": 0
+    }
+   ]
+  },
+  {
+   "setting": "top2",
+   "query": 1,
+   "ranked": [
+    {
+     "id": "auction",
+     "score": 0.216,
+     "direct": 0.5017,
+     "tag": "cap",
+     "tagSim": 0.1094
+    },
+    {
+     "id": "star",
+     "score": 0.1899,
+     "direct": -0.0975,
+     "tag": "risk",
+     "tagSim": 0.3131
+    },
+    {
+     "id": "boss",
+     "score": 0.1722,
+     "direct": 0.1519,
+     "tag": "cap",
+     "tagSim": 0.1094
+    },
+    {
+     "id": "mule",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "symbol",
+     "score": -0.1073,
+     "direct": -0.8505,
+     "tag": "risk",
+     "tagSim": 0.3131
+    }
+   ]
+  },
+  {
+   "setting": "top2",
+   "query": 2,
+   "ranked": [
+    {
+     "id": "boss",
+     "score": 0.3531,
+     "direct": 0.0013,
+     "tag": "cap",
+     "tagSim": 0.5039
+    },
+    {
+     "id": "auction",
+     "score": 0.3283,
+     "direct": 0.0658,
+     "tag": "cap",
+     "tagSim": 0.5039
+    },
+    {
+     "id": "symbol",
+     "score": 0.1655,
+     "direct": 0.483,
+     "tag": "cap",
+     "tagSim": 0.5039
+    },
+    {
+     "id": "mule",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "star",
+     "score": -0.2487,
+     "direct": -0.8289,
+     "tag": null,
+     "tagSim": 0
+    }
+   ]
+  },
+  {
+   "setting": "top2",
+   "query": 3,
+   "ranked": [
+    {
+     "id": "boss",
+     "score": 0.6655,
+     "direct": 0.2525,
+     "tag": "cap",
+     "tagSim": 0.8425
+    },
+    {
+     "id": "symbol",
+     "score": 0.3235,
+     "direct": 0.158,
+     "tag": "cap",
+     "tagSim": 0.8425
+    },
+    {
+     "id": "auction",
+     "score": 0.1455,
+     "direct": 0.0917,
+     "tag": "cap",
+     "tagSim": 0.8425
+    },
+    {
+     "id": "star",
+     "score": 0.0036,
+     "direct": 0.0119,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "mule",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    }
+   ]
+  },
+  {
+   "setting": "top2",
+   "query": 4,
+   "ranked": [
+    {
+     "id": "star",
+     "score": 0.2683,
+     "direct": 0.2408,
+     "tag": "risk",
+     "tagSim": 0.2086
+    },
+    {
+     "id": "auction",
+     "score": 0.0988,
+     "direct": -0.2191,
+     "tag": "cap",
+     "tagSim": 0.8193
+    },
+    {
+     "id": "mule",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    }
+   ]
+  },
+  {
+   "setting": "top2",
+   "query": 5,
+   "ranked": [
+    {
+     "id": "boss",
+     "score": 0.5971,
+     "direct": 0.0762,
+     "tag": "cap",
+     "tagSim": 0.8203
+    },
+    {
+     "id": "symbol",
+     "score": 0.381,
+     "direct": 0.0686,
+     "tag": "cap",
+     "tagSim": 0.8203
+    },
+    {
+     "id": "auction",
+     "score": 0.2934,
+     "direct": -0.3046,
+     "tag": "cap",
+     "tagSim": 0.8203
+    },
+    {
+     "id": "mule",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "star",
+     "score": -0.0269,
+     "direct": -0.5784,
+     "tag": "risk",
+     "tagSim": 0.2094
+    }
+   ]
+  },
+  {
+   "setting": "top2",
+   "query": 6,
+   "ranked": [
+    {
+     "id": "mule",
+     "score": 0.05,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "boss",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "star",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "auction",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "symbol",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    }
+   ]
+  },
+  {
+   "setting": "directOnly",
+   "query": 0,
+   "ranked": [
+    {
+     "id": "symbol",
+     "score": 0.0724,
+     "direct": 0.0724,
+     "tag": "cap",
+     "tagSim": 0.7705
+    },
+    {
+     "id": "mule",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "auction",
+     "score": -0.1666,
+     "direct": -0.1666,
+     "tag": "cap",
+     "tagSim": 0.7705
+    },
+    {
+     "id": "boss",
+     "score": -0.2798,
+     "direct": -0.2798,
+     "tag": "cap",
+     "tagSim": 0.7705
+    },
+    {
+     "id": "star",
+     "score": -0.3124,
+     "direct": -0.3124,
+     "tag": null,
+     "tagSim": 0
+    }
+   ]
+  },
+  {
+   "setting": "directOnly",
+   "query": 1,
+   "ranked": [
+    {
+     "id": "auction",
+     "score": 0.5017,
+     "direct": 0.5017,
+     "tag": "cap",
+     "tagSim": 0.1094
+    },
+    {
+     "id": "boss",
+     "score": 0.1519,
+     "direct": 0.1519,
+     "tag": "cap",
+     "tagSim": 0.1094
+    },
+    {
+     "id": "mule",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "star",
+     "score": -0.0975,
+     "direct": -0.0975,
+     "tag": "risk",
+     "tagSim": 0.3131
+    },
+    {
+     "id": "symbol",
+     "score": -0.8505,
+     "direct": -0.8505,
+     "tag": "risk",
+     "tagSim": 0.3131
+    }
+   ]
+  },
+  {
+   "setting": "directOnly",
+   "query": 2,
+   "ranked": [
+    {
+     "id": "symbol",
+     "score": 0.483,
+     "direct": 0.483,
+     "tag": "cap",
+     "tagSim": 0.5039
+    },
+    {
+     "id": "auction",
+     "score": 0.0658,
+     "direct": 0.0658,
+     "tag": "cap",
+     "tagSim": 0.5039
+    },
+    {
+     "id": "boss",
+     "score": 0.0013,
+     "direct": 0.0013,
+     "tag": "cap",
+     "tagSim": 0.5039
+    },
+    {
+     "id": "mule",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "star",
+     "score": -0.8289,
+     "direct": -0.8289,
+     "tag": null,
+     "tagSim": 0
+    }
+   ]
+  },
+  {
+   "setting": "directOnly",
+   "query": 3,
+   "ranked": [
+    {
+     "id": "boss",
+     "score": 0.2525,
+     "direct": 0.2525,
+     "tag": "cap",
+     "tagSim": 0.8425
+    },
+    {
+     "id": "symbol",
+     "score": 0.158,
+     "direct": 0.158,
+     "tag": "cap",
+     "tagSim": 0.8425
+    },
+    {
+     "id": "auction",
+     "score": 0.0917,
+     "direct": 0.0917,
+     "tag": "cap",
+     "tagSim": 0.8425
+    },
+    {
+     "id": "star",
+     "score": 0.0119,
+     "direct": 0.0119,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "mule",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    }
+   ]
+  },
+  {
+   "setting": "directOnly",
+   "query": 4,
+   "ranked": [
+    {
+     "id": "star",
+     "score": 0.2408,
+     "direct": 0.2408,
+     "tag": "risk",
+     "tagSim": 0.2086
+    },
+    {
+     "id": "mule",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "auction",
+     "score": -0.2191,
+     "direct": -0.2191,
+     "tag": "cap",
+     "tagSim": 0.8193
+    }
+   ]
+  },
+  {
+   "setting": "directOnly",
+   "query": 5,
+   "ranked": [
+    {
+     "id": "boss",
+     "score": 0.0762,
+     "direct": 0.0762,
+     "tag": "cap",
+     "tagSim": 0.8203
+    },
+    {
+     "id": "symbol",
+     "score": 0.0686,
+     "direct": 0.0686,
+     "tag": "cap",
+     "tagSim": 0.8203
+    },
+    {
+     "id": "mule",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "auction",
+     "score": -0.3046,
+     "direct": -0.3046,
+     "tag": "cap",
+     "tagSim": 0.8203
+    },
+    {
+     "id": "star",
+     "score": -0.5784,
+     "direct": -0.5784,
+     "tag": "risk",
+     "tagSim": 0.2094
+    }
+   ]
+  },
+  {
+   "setting": "directOnly",
+   "query": 6,
+   "ranked": [
+    {
+     "id": "boss",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "star",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "auction",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "symbol",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    },
+    {
+     "id": "mule",
+     "score": 0,
+     "direct": 0,
+     "tag": null,
+     "tagSim": 0
+    }
+   ]
+  }
+ ],
+ "alias": {
+  "snapshot": {
+   "cueWords": [
+    "스타포스",
+    "샤이닝",
+    "아케인",
+    "아케인포스",
+    "결정석",
+    "메소",
+    "재획",
+    "극딜",
+    "HEXA",
+    "에르다",
+    "메이플포인트",
+    "챌린저스",
+    "퀵패스"
+   ],
+   "nodes": [
+    {
+     "id": "starforce",
+     "aliases": [
+      "프텍"
+     ],
+     "weakAliases": [
+      "펑"
+     ]
+    },
+    {
+     "id": "cube",
+     "aliases": [
+      "잡옵"
+     ]
+    },
+    {
+     "id": "arcane_symbol",
+     "weakAliases": [
+      "세금"
+     ]
+    },
+    {
+     "id": "arcane_force",
+     "aliases": [
+      "최소컷"
+     ]
+    },
+    {
+     "id": "boss_entry",
+     "aliases": [
+      "데카",
+      "풀데카",
+      "최소컷"
+     ]
+    },
+    {
+     "id": "weekly_boss",
+     "aliases": [
+      "메요일"
+     ]
+    },
+    {
+     "id": "meso",
+     "aliases": [
+      "쌀먹"
+     ]
+    },
+    {
+     "id": "auction",
+     "aliases": [
+      "쌀먹"
+     ]
+    },
+    {
+     "id": "hunting",
+     "aliases": [
+      "재획"
+     ]
+    },
+    {
+     "id": "skill_cooldown",
+     "aliases": [
+      "극딜"
+     ]
+    },
+    {
+     "id": "world_trade_group",
+     "weakAliases": [
+      "관세"
+     ]
+    },
+    {
+     "id": "meso_market",
+     "aliases": [
+      "메포",
+      "메소마켓"
+     ]
+    },
+    {
+     "id": "item_binding",
+     "aliases": [
+      "교불",
+      "장교불",
+      "가횟",
+      "플가"
+     ],
+     "weakAliases": [
+      "가위"
+     ]
+    },
+    {
+     "id": "balance_patch",
+     "aliases": [
+      "너프"
+     ],
+     "weakAliases": [
+      "하향",
+      "상향"
+     ]
+    },
+    {
+     "id": "challengers_world",
+     "aliases": [
+      "챌섭"
+     ],
+     "weakAliases": [
+      "리프"
+     ]
+    },
+    {
+     "id": "equipment_transfer",
+     "weakAliases": [
+      "전승"
+     ]
+    },
+    {
+     "id": "set_effect",
+     "aliases": [
+      "셋옵"
+     ]
+    },
+    {
+     "id": "boss_reward_split",
+     "weakAliases": [
+      "분배"
+     ]
+    },
+    {
+     "id": "additional_option",
+     "aliases": [
+      "추옵",
+      "검환불"
+     ],
+     "weakAliases": [
+      "환불"
+     ]
+    },
+    {
+     "id": "ignore_defense",
+     "aliases": [
+      "방무"
+     ]
+    },
+    {
+     "id": "guild_canal",
+     "weakAliases": [
+      "수로"
+     ]
+    },
+    {
+     "id": "monster_park",
+     "aliases": [
+      "몬파"
+     ]
+    },
+    {
+     "id": "mureung",
+     "aliases": [
+      "무릉"
+     ]
+    },
+    {
+     "id": "the_seed",
+     "weakAliases": [
+      "시드"
+     ]
+    },
+    {
+     "id": "scroll_upgrade",
+     "aliases": [
+      "주흔"
+     ]
+    },
+    {
+     "id": "achievement",
+     "aliases": [
+      "업적"
+     ]
+    },
+    {
+     "id": "monster_park_hands",
+     "aliases": [
+      "몬파 핸즈"
+     ]
+    },
+    {
+     "id": "starforce_hunting_zone",
+     "aliases": [
+      "스포존"
+     ]
+    },
+    {
+     "id": "ability_advanced_reset",
+     "aliases": [
+      "어빌리티 재설정"
+     ]
+    },
+    {
+     "id": "soul_amplification",
+     "aliases": [
+      "소울 증폭"
+     ]
+    },
+    {
+     "id": "prime_cube",
+     "aliases": [
+      "프큐"
+     ]
+    },
+    {
+     "id": "boss_bellona",
+     "aliases": [
+      "벨로나"
+     ]
+    },
+    {
+     "id": "mission_ultima_ch2",
+     "aliases": [
+      "울티마 챕터2"
+     ]
+    },
+    {
+     "id": "yellow_maple_id",
+     "aliases": [
+      "옐로우메이플아이디"
+     ]
+    },
+    {
+     "id": "chronicle_lete",
+     "aliases": [
+      "크로니클 레테"
+     ]
+    },
+    {
+     "id": "crafting_mastery_level",
+     "aliases": [
+      "장인",
+      "명장"
+     ]
+    },
+    {
+     "id": "extreme_potion",
+     "aliases": [
+      "익스물약",
+      "익스레드",
+      "익스그린"
+     ]
+    },
+    {
+     "id": "sparkling_star_potion",
+     "aliases": [
+      "반별",
+      "빨별",
+      "파별"
+     ]
+    },
+    {
+     "id": "enheim_defense",
+     "aliases": [
+      "엔디"
+     ]
+    },
+    {
+     "id": "training_ground_replay",
+     "aliases": [
+      "연무장 리플레이",
+      "잔영의 전당"
+     ]
+    },
+    {
+     "id": "world_archive",
+     "aliases": [
+      "월드아카이브",
+      "아카이브"
+     ]
+    },
+    {
+     "id": "teleport_world_map",
+     "aliases": [
+      "텔월"
+     ]
+    },
+    {
+     "id": "harvesting_farm_entry",
+     "aliases": [
+      "채농",
+      "마이스터빌 채집장"
+     ]
+    },
+    {
+     "id": "maple_guide_teleport",
+     "aliases": [
+      "길라잡이",
+      "텔레포트"
+     ]
+    },
+    {
+     "id": "guild_contribution",
+     "aliases": [
+      "길드 기여도",
+      "GP"
+     ]
+    },
+    {
+     "id": "guild_skill_system",
+     "aliases": [
+      "길스"
+     ]
+    },
+    {
+     "id": "union_rank_expansion",
+     "aliases": [
+      "유니온 확장"
+     ]
+    },
+    {
+     "id": "drop_meso_rate",
+     "aliases": [
+      "드메"
+     ]
+    },
+    {
+     "id": "maple_homework",
+     "aliases": [
+      "메할일"
+     ]
+    },
+    {
+     "id": "cooldown_hat",
+     "aliases": [
+      "쿨뚝"
+     ]
+    }
+   ]
+  },
+  "sentences": [
+   "API 서버는 분당 요청 수에 상한을 두어 한 사용자가 자원을 독점하지 못하게 한다.",
+   "레버리지는 이익과 손실을 모두 키워서 작은 가격 하락에도 원금을 잃을 수 있다.",
+   "중앙은행이 돈을 많이 찍어내면 물가가 오르고 화폐 가치가 떨어진다.",
+   "한정판 운동화는 구하기 어려워 되팔 때 가격이 크게 오른다.",
+   "대학원에 지원하려면 최소 학점 기준을 넘겨야 한다.",
+   "근력 운동은 초보 때는 빨리 늘지만 숙련될수록 같은 노력 대비 성장이 더뎌진다.",
+   "적금은 매달 정해진 금액을 꾸준히 넣어야 목표 금액에 도달한다.",
+   "백화점 세일 기간에는 사람들이 큰 구매를 몰아서 한다.",
+   "마이크로서비스 구조에서는 서비스마다 맡는 역할이 나뉘어 있다.",
+   "이 약은 한 번 먹으면 다음 복용까지 최소 4시간을 기다려야 한다.",
+   "뽑기형 상품은 원하는 결과가 나올 때까지 돈을 내고 다시 뽑게 만든다.",
+   "복권의 평균 기대 수익은 구매 비용보다 낮아서 많이 살수록 손해다.",
+   "공장 라인은 시간당 생산량으로 효율을 비교한다.",
+   "자격증을 따야 다음 단계의 업무를 맡을 수 있다.",
+   "누진세는 소득 구간이 높아질수록 세율이 커진다.",
+   "Leverage amplifies both gains and losses, so a small price drop can wipe out your margin.",
+   "검을 대장간에 맡기면 날이 좋아질 수도 있고 그대로일 수도 있는데, 잘될수록 더 비싼 검이 된다.",
+   "주차장은 처음 한 시간은 싸지만 시간이 지날수록 한 시간마다 받는 요금이 올라간다.",
+   "코인을 더 사려고 대출까지 받았다가 값이 폭락하면 원래 모아 둔 돈까지 날아간다.",
+   "이 대회는 예선에서 80점을 못 넘으면 본선 무대에 설 수 없다.",
+   "반값 쿠폰이 오늘 자정까지라서 사람들이 밤늦게 주문을 몰아서 넣는다.",
+   "팀장이 되어야 결재 권한이 생기고, 그다음에야 예산 회의에 들어갈 수 있다.",
+   "동네 아파트 매물이 줄고 사려는 사람이 몰리자 호가가 계속 뛰었다.",
+   "마라톤 기록은 상위권으로 갈수록 몇 초 줄이는 것도 점점 힘들어진다.",
+   "엘리베이터 비상 호출 버튼은 한 번 누르면 1분이 지나야 다시 눌린다.",
+   "본사가 받은 품질 인증 덕분에 자회사들도 입찰에서 가산점을 받는다.",
+   "Buying more raffle tickets raises your odds, but on average you get back less than you paid.",
+   "Players keep rerolling their character's starting traits, paying gems each time, until they get the combo they want.",
+   "The gym lets each member bring at most three guests a month.",
+   "Learning to code takes steady practice every day; cramming on weekends doesn't work.",
+   "In surgery, one doctor operates, another handles anesthesia, and nurses keep the instruments ready.",
+   "Farmers pick which crop to plant by comparing how much profit each acre brings in per season.",
+   "After years of loose monetary policy, the same paycheck buys far fewer groceries.",
+   "Vintage watches that are no longer produced sell for many times their original price.",
+   "Miles you earn on one airline also count toward hotel upgrades with its partners.",
+   "회의는 다음 주 화요일 오후 3층 대회의실에서 열린다.",
+   "이 셔츠는 면 100%라서 찬물에 손세탁하는 것이 좋다.",
+   "서울에서 부산까지 KTX로 약 두 시간 반이 걸린다.",
+   "The museum's east wing displays paintings from the eighteenth century.",
+   "Penguins are birds that cannot fly but swim remarkably well.",
+   "재획 비약 먹고 두 시간 사냥했다.",
+   "22성 도전하다가 또 펑 났다.",
+   "이번 주 세금 내고 나니 메소가 바닥났다.",
+   "메요일이라 보스 초기화됐다.",
+   "17성에서 터져서 장비 날렸다.",
+   "스타포스 누르다가 장비가 파괴됐다.",
+   "강화 몇 번 더 하다 결국 터졌네.",
+   "21성 노리고 눌렀는데 파괴돼서 멘탈 나갔다.",
+   "스타포스 강화하다 장비 터져서 복구 비용만 날렸다.",
+   "연말정산 때 세금 신고를 미리 준비해야 한다.",
+   "펑크 록 밴드의 공연이 주말에 열렸다.",
+   "달리던 차의 타이어가 펑 하고 터졌다.",
+   "버스 기사가 손님에게 길을 안내했다.",
+   "오늘 신문 기사에서 금리 인상 소식을 읽었다.",
+   "메소포타미아 문명에서는 세금을 보리로 거두었다.",
+   "스톡옵션 대박을 노리고 전 재산을 한 종목에 몰았다가 폭락으로 노후 자금까지 잃었다.",
+   "헬스장 PT는 고급 과정으로 올라갈수록 회당 가격이 크게 뛴다.",
+   "새 카메라 렌즈를 살 때마다 사진이 좋아지는 정도가 점점 미미해진다.",
+   "은행 앱은 하루 이체 한도를 넘기면 다음 날까지 송금이 막힌다.",
+   "문자 인증번호는 한 번 받으면 3분이 지나야 다시 요청할 수 있다.",
+   "포토카드가 무작위로 들어 있어서 팬들은 좋아하는 멤버 카드가 나올 때까지 앨범을 여러 장 산다.",
+   "수영 강습은 초급반 수료증이 있어야 중급반에 등록할 수 있다.",
+   "토익 700점이 안 되면 이 회사 서류 전형에 지원조차 할 수 없다.",
+   "명절 직전에는 과일을 찾는 사람이 몰려 사과 한 상자 값이 평소의 두 배가 된다.",
+   "외국어 단어는 하루 스무 개씩 매일 외워야 머리에 남고, 시험 전날 몰아 외우면 금방 잊는다.",
+   "경품 응모권은 한 장에 오천 원인데 당첨 확률과 상품 값을 곱하면 천 원어치도 안 된다.",
+   "논문은 투고할 때마다 실릴 수도 떨어질 수도 있지만, 좋은 저널에 실릴수록 경력이 한 단계씩 올라간다.",
+   "한 게임 회사 계정으로 쌓은 등급이 같은 회사의 다른 게임에서도 혜택으로 이어진다.",
+   "투자자는 같은 돈을 넣었을 때 한 해 수익이 더 많이 나는 상품을 고른다.",
+   "Collectors pay a fortune for stamps printed with an error, since only a handful of them exist.",
+   "When the government prints money to cover its deficit, rent and groceries eat a bigger share of every paycheck.",
+   "The airline ran a 48-hour fare sale, so travelers booked the whole year's trips during that window.",
+   "On a film set, the director guides the actors, the camera operator frames each shot, and the editor cuts the footage.",
+   "큐브 열 개 돌렸는데 잡옵만 떴다.",
+   "극딜 타이밍 맞추려고 쿨 돌 때까지 기다렸다.",
+   "시중에 풀린 현금이 몇 년 새 두 배로 늘자 커피 한 잔 값이 눈에 띄게 올랐다.",
+   "공연이 끝나자 굿즈를 되파는 매물이 쏟아져 시세가 정가 아래로 떨어졌다.",
+   "더 높은 이자를 준다는 말에 예금을 빼서 맡겼다가 그 회사가 망해 한 푼도 돌려받지 못했다.",
+   "중고폰 매입 업체는 불량품이 섞여 있을 확률까지 셈해서 매입가를 정한다.",
+   "A pharmacist won't refill the same prescription until thirty days have passed since the last pickup.",
+   "At a busy pizza shop, one worker takes orders, another stretches the dough, and a third drives the deliveries.",
+   "Applicants need a credit score above 700 to even be considered for this mortgage.",
+   "직원을 계속 늘려도 공장 생산량은 처음만큼 늘지 않는다.",
+   "주유소가 오늘 하루만 리터당 할인을 크게 해 줘서 차들이 길게 줄을 섰다.",
+   "항공사 마일리지는 가족끼리 합산해서 한 사람의 항공권을 끊는 데 쓸 수 있다.",
+   "택배 무료 반품은 한 달에 두 번까지만 신청할 수 있다.",
+   "은퇴한 선수가 마지막 경기에서 친 공은 세상에 하나뿐이라 수집가들이 수억 원을 부른다.",
+   "이사철인 봄에는 이삿짐 센터를 찾는 집이 몰려 견적이 비싸지고, 한겨울에는 값이 내려간다.",
+   "올해 귤 농사가 풍년이라 시장에 귤이 넘쳐 한 박스 값이 작년의 절반으로 떨어졌다.",
+   "연휴에는 여행객이 몰려 제주행 항공권 값이 평소보다 훨씬 비싸진다.",
+   "새 학기 직전에는 중고 교과서를 찾는 학생이 많아 거래 가격이 오르고, 학기가 끝나면 다시 내려간다.",
+   "Gas prices jumped this week because two refineries shut down for repairs while summer drivers kept filling up.",
+   "전쟁 비용을 대려고 화폐를 계속 발행하자 시장 상인들이 지폐 대신 쌀로 값을 받기 시작했다.",
+   "The central bank flooded the economy with newly created money, and a year later nearly every price tag in town had crept up.",
+   "재획하고 잠",
+   "메소포타미아 문명",
+   "메소에서는 세금이 붙는다",
+   "샤이닝스타 축제",
+   "\"펑\"",
+   "스타포스했다가 펑",
+   "ＨＥＸＡ 강화"
+  ],
+  "expected": [
+   {
+    "sentence": "API 서버는 분당 요청 수에 상한을 두어 한 사용자가 자원을 독점하지 못하게 한다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "레버리지는 이익과 손실을 모두 키워서 작은 가격 하락에도 원금을 잃을 수 있다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "중앙은행이 돈을 많이 찍어내면 물가가 오르고 화폐 가치가 떨어진다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "한정판 운동화는 구하기 어려워 되팔 때 가격이 크게 오른다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "대학원에 지원하려면 최소 학점 기준을 넘겨야 한다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "근력 운동은 초보 때는 빨리 늘지만 숙련될수록 같은 노력 대비 성장이 더뎌진다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "적금은 매달 정해진 금액을 꾸준히 넣어야 목표 금액에 도달한다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "백화점 세일 기간에는 사람들이 큰 구매를 몰아서 한다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "마이크로서비스 구조에서는 서비스마다 맡는 역할이 나뉘어 있다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "이 약은 한 번 먹으면 다음 복용까지 최소 4시간을 기다려야 한다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "뽑기형 상품은 원하는 결과가 나올 때까지 돈을 내고 다시 뽑게 만든다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "복권의 평균 기대 수익은 구매 비용보다 낮아서 많이 살수록 손해다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "공장 라인은 시간당 생산량으로 효율을 비교한다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "자격증을 따야 다음 단계의 업무를 맡을 수 있다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "누진세는 소득 구간이 높아질수록 세율이 커진다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "Leverage amplifies both gains and losses, so a small price drop can wipe out your margin.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "검을 대장간에 맡기면 날이 좋아질 수도 있고 그대로일 수도 있는데, 잘될수록 더 비싼 검이 된다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "주차장은 처음 한 시간은 싸지만 시간이 지날수록 한 시간마다 받는 요금이 올라간다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "코인을 더 사려고 대출까지 받았다가 값이 폭락하면 원래 모아 둔 돈까지 날아간다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "이 대회는 예선에서 80점을 못 넘으면 본선 무대에 설 수 없다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "반값 쿠폰이 오늘 자정까지라서 사람들이 밤늦게 주문을 몰아서 넣는다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "팀장이 되어야 결재 권한이 생기고, 그다음에야 예산 회의에 들어갈 수 있다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "동네 아파트 매물이 줄고 사려는 사람이 몰리자 호가가 계속 뛰었다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "마라톤 기록은 상위권으로 갈수록 몇 초 줄이는 것도 점점 힘들어진다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "엘리베이터 비상 호출 버튼은 한 번 누르면 1분이 지나야 다시 눌린다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "본사가 받은 품질 인증 덕분에 자회사들도 입찰에서 가산점을 받는다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "Buying more raffle tickets raises your odds, but on average you get back less than you paid.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "Players keep rerolling their character's starting traits, paying gems each time, until they get the combo they want.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "The gym lets each member bring at most three guests a month.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "Learning to code takes steady practice every day; cramming on weekends doesn't work.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "In surgery, one doctor operates, another handles anesthesia, and nurses keep the instruments ready.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "Farmers pick which crop to plant by comparing how much profit each acre brings in per season.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "After years of loose monetary policy, the same paycheck buys far fewer groceries.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "Vintage watches that are no longer produced sell for many times their original price.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "Miles you earn on one airline also count toward hotel upgrades with its partners.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "회의는 다음 주 화요일 오후 3층 대회의실에서 열린다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "이 셔츠는 면 100%라서 찬물에 손세탁하는 것이 좋다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "서울에서 부산까지 KTX로 약 두 시간 반이 걸린다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "The museum's east wing displays paintings from the eighteenth century.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "Penguins are birds that cannot fly but swim remarkably well.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "재획 비약 먹고 두 시간 사냥했다.",
+    "cue": true,
+    "boosted": [
+     "hunting"
+    ]
+   },
+   {
+    "sentence": "22성 도전하다가 또 펑 났다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "이번 주 세금 내고 나니 메소가 바닥났다.",
+    "cue": true,
+    "boosted": [
+     "arcane_symbol"
+    ]
+   },
+   {
+    "sentence": "메요일이라 보스 초기화됐다.",
+    "cue": true,
+    "boosted": [
+     "weekly_boss"
+    ]
+   },
+   {
+    "sentence": "17성에서 터져서 장비 날렸다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "스타포스 누르다가 장비가 파괴됐다.",
+    "cue": true,
+    "boosted": []
+   },
+   {
+    "sentence": "강화 몇 번 더 하다 결국 터졌네.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "21성 노리고 눌렀는데 파괴돼서 멘탈 나갔다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "스타포스 강화하다 장비 터져서 복구 비용만 날렸다.",
+    "cue": true,
+    "boosted": []
+   },
+   {
+    "sentence": "연말정산 때 세금 신고를 미리 준비해야 한다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "펑크 록 밴드의 공연이 주말에 열렸다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "달리던 차의 타이어가 펑 하고 터졌다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "버스 기사가 손님에게 길을 안내했다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "오늘 신문 기사에서 금리 인상 소식을 읽었다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "메소포타미아 문명에서는 세금을 보리로 거두었다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "스톡옵션 대박을 노리고 전 재산을 한 종목에 몰았다가 폭락으로 노후 자금까지 잃었다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "헬스장 PT는 고급 과정으로 올라갈수록 회당 가격이 크게 뛴다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "새 카메라 렌즈를 살 때마다 사진이 좋아지는 정도가 점점 미미해진다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "은행 앱은 하루 이체 한도를 넘기면 다음 날까지 송금이 막힌다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "문자 인증번호는 한 번 받으면 3분이 지나야 다시 요청할 수 있다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "포토카드가 무작위로 들어 있어서 팬들은 좋아하는 멤버 카드가 나올 때까지 앨범을 여러 장 산다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "수영 강습은 초급반 수료증이 있어야 중급반에 등록할 수 있다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "토익 700점이 안 되면 이 회사 서류 전형에 지원조차 할 수 없다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "명절 직전에는 과일을 찾는 사람이 몰려 사과 한 상자 값이 평소의 두 배가 된다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "외국어 단어는 하루 스무 개씩 매일 외워야 머리에 남고, 시험 전날 몰아 외우면 금방 잊는다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "경품 응모권은 한 장에 오천 원인데 당첨 확률과 상품 값을 곱하면 천 원어치도 안 된다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "논문은 투고할 때마다 실릴 수도 떨어질 수도 있지만, 좋은 저널에 실릴수록 경력이 한 단계씩 올라간다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "한 게임 회사 계정으로 쌓은 등급이 같은 회사의 다른 게임에서도 혜택으로 이어진다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "투자자는 같은 돈을 넣었을 때 한 해 수익이 더 많이 나는 상품을 고른다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "Collectors pay a fortune for stamps printed with an error, since only a handful of them exist.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "When the government prints money to cover its deficit, rent and groceries eat a bigger share of every paycheck.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "The airline ran a 48-hour fare sale, so travelers booked the whole year's trips during that window.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "On a film set, the director guides the actors, the camera operator frames each shot, and the editor cuts the footage.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "큐브 열 개 돌렸는데 잡옵만 떴다.",
+    "cue": true,
+    "boosted": [
+     "cube"
+    ]
+   },
+   {
+    "sentence": "극딜 타이밍 맞추려고 쿨 돌 때까지 기다렸다.",
+    "cue": true,
+    "boosted": [
+     "skill_cooldown"
+    ]
+   },
+   {
+    "sentence": "시중에 풀린 현금이 몇 년 새 두 배로 늘자 커피 한 잔 값이 눈에 띄게 올랐다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "공연이 끝나자 굿즈를 되파는 매물이 쏟아져 시세가 정가 아래로 떨어졌다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "더 높은 이자를 준다는 말에 예금을 빼서 맡겼다가 그 회사가 망해 한 푼도 돌려받지 못했다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "중고폰 매입 업체는 불량품이 섞여 있을 확률까지 셈해서 매입가를 정한다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "A pharmacist won't refill the same prescription until thirty days have passed since the last pickup.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "At a busy pizza shop, one worker takes orders, another stretches the dough, and a third drives the deliveries.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "Applicants need a credit score above 700 to even be considered for this mortgage.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "직원을 계속 늘려도 공장 생산량은 처음만큼 늘지 않는다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "주유소가 오늘 하루만 리터당 할인을 크게 해 줘서 차들이 길게 줄을 섰다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "항공사 마일리지는 가족끼리 합산해서 한 사람의 항공권을 끊는 데 쓸 수 있다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "택배 무료 반품은 한 달에 두 번까지만 신청할 수 있다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "은퇴한 선수가 마지막 경기에서 친 공은 세상에 하나뿐이라 수집가들이 수억 원을 부른다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "이사철인 봄에는 이삿짐 센터를 찾는 집이 몰려 견적이 비싸지고, 한겨울에는 값이 내려간다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "올해 귤 농사가 풍년이라 시장에 귤이 넘쳐 한 박스 값이 작년의 절반으로 떨어졌다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "연휴에는 여행객이 몰려 제주행 항공권 값이 평소보다 훨씬 비싸진다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "새 학기 직전에는 중고 교과서를 찾는 학생이 많아 거래 가격이 오르고, 학기가 끝나면 다시 내려간다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "Gas prices jumped this week because two refineries shut down for repairs while summer drivers kept filling up.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "전쟁 비용을 대려고 화폐를 계속 발행하자 시장 상인들이 지폐 대신 쌀로 값을 받기 시작했다.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "The central bank flooded the economy with newly created money, and a year later nearly every price tag in town had crept up.",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "재획하고 잠",
+    "cue": true,
+    "boosted": [
+     "hunting"
+    ]
+   },
+   {
+    "sentence": "메소포타미아 문명",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "메소에서는 세금이 붙는다",
+    "cue": true,
+    "boosted": [
+     "arcane_symbol"
+    ]
+   },
+   {
+    "sentence": "샤이닝스타 축제",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "\"펑\"",
+    "cue": false,
+    "boosted": []
+   },
+   {
+    "sentence": "스타포스했다가 펑",
+    "cue": true,
+    "boosted": [
+     "starforce"
+    ]
+   },
+   {
+    "sentence": "ＨＥＸＡ 강화",
+    "cue": true,
+    "boosted": []
+   }
+  ]
+ },
+ "texts": {
+  "joined": [
+   [
+    "tag:cap",
+    "주기 상한: 정해진 기간마다 횟수가 묶인다 API 분당 요청 상한 하루 인출 한도"
+   ],
+   [
+    "tag:risk",
+    "손실 위험: 시도하면 잃을 수 있다 레버리지 투자"
+   ],
+   [
+    "tag:econ",
+    "시장 가격: 수요와 공급으로 값이 정해진다"
+   ],
+   [
+    "node:boss",
+    "주기 상한: 정해진 기간마다 횟수가 묶인다 API 분당 요청 상한 하루 인출 한도 주간 보스. 주마다 한 번"
+   ],
+   [
+    "node:star",
+    "손실 위험: 시도하면 잃을 수 있다 레버리지 투자 스타포스. 실패하면 파괴될 수 있다"
+   ],
+   [
+    "node:auction",
+    "시장 가격: 수요와 공급으로 값이 정해진다 주기 상한: 정해진 기간마다 횟수가 묶인다 API 분당 요청 상한 하루 인출 한도 경매장. 시세로 거래"
+   ],
+   [
+    "node:symbol",
+    "주기 상한: 정해진 기간마다 횟수가 묶인다 API 분당 요청 상한 하루 인출 한도 손실 위험: 시도하면 잃을 수 있다 레버리지 투자 아케인 심볼. 하루 획득 상한"
+   ],
+   [
+    "node:mule",
+    "부캐. 캐릭터 여럿"
+   ]
+  ],
+  "max": [
+   [
+    "tag:cap",
+    "주기 상한: 정해진 기간마다 횟수가 묶인다"
+   ],
+   [
+    "tag:cap#1",
+    "API 분당 요청 상한"
+   ],
+   [
+    "tag:cap#2",
+    "하루 인출 한도"
+   ],
+   [
+    "tag:risk",
+    "손실 위험: 시도하면 잃을 수 있다"
+   ],
+   [
+    "tag:risk#1",
+    "레버리지 투자"
+   ],
+   [
+    "tag:econ",
+    "시장 가격: 수요와 공급으로 값이 정해진다"
+   ],
+   [
+    "node:boss",
+    "주기 상한: 정해진 기간마다 횟수가 묶인다 주간 보스. 주마다 한 번"
+   ],
+   [
+    "node:star",
+    "손실 위험: 시도하면 잃을 수 있다 스타포스. 실패하면 파괴될 수 있다"
+   ],
+   [
+    "node:auction",
+    "시장 가격: 수요와 공급으로 값이 정해진다 주기 상한: 정해진 기간마다 횟수가 묶인다 경매장. 시세로 거래"
+   ],
+   [
+    "node:symbol",
+    "주기 상한: 정해진 기간마다 횟수가 묶인다 손실 위험: 시도하면 잃을 수 있다 아케인 심볼. 하루 획득 상한"
+   ],
+   [
+    "node:mule",
+    "부캐. 캐릭터 여럿"
+   ]
+  ]
+ }
+}
