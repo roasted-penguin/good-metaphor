@@ -42,6 +42,9 @@ DEFAULT_EXTRACT_STEPS = "two"
 # 2단계 태그 연결 프롬프트 판본(T-236). app.extract.TAG_PROMPT_VARIANTS·DEFAULT_TAG_PROMPT와 같아야 한다(테스트가 확인)
 EXTRACT_TAG_PROMPTS = ("v1", "v2")
 DEFAULT_EXTRACT_TAG_PROMPT = "v2"
+# 1단계 태그 관계 처리(T-238). app.extract.STEP1_TAG_MODES·DEFAULT_STEP1_TAGS와 같아야 한다(테스트가 확인)
+EXTRACT_STEP1_TAG_MODES = ("keep", "verify", "drop")
+DEFAULT_EXTRACT_STEP1_TAGS = "keep"
 
 
 def _parse_origins(raw: str | None) -> tuple[str, ...]:
@@ -163,6 +166,8 @@ class Settings:
     extract_steps: str = DEFAULT_EXTRACT_STEPS
     # v1 | v2(T-236). 2단계일 때만 쓴다. v2 = 답의 subject가 물은 개념과 맞을 때만 태그 연결
     extract_tag_prompt: str = DEFAULT_EXTRACT_TAG_PROMPT
+    # keep | verify | drop(T-238). 2단계일 때만 쓴다. 1단계가 만든 게임 개념 → 추상구조 관계를 그대로·확인 뒤·버림
+    extract_step1_tags: str = DEFAULT_EXTRACT_STEP1_TAGS
     # 워커가 도는 워크스페이스들. 비우면 (workspace,)
     extract_workspaces: tuple[str, ...] = ()
 
@@ -177,6 +182,8 @@ class Settings:
             raise ValueError(f"EXTRACT_STEPS는 one 또는 two만 돼요: {self.extract_steps!r}")
         if self.extract_tag_prompt not in EXTRACT_TAG_PROMPTS:
             raise ValueError(f"EXTRACT_TAG_PROMPT는 v1 또는 v2만 돼요: {self.extract_tag_prompt!r}")
+        if self.extract_step1_tags not in EXTRACT_STEP1_TAG_MODES:
+            raise ValueError(f"EXTRACT_STEP1_TAGS는 keep·verify·drop만 돼요: {self.extract_step1_tags!r}")
         if not self.extract_workspaces:
             object.__setattr__(self, "extract_workspaces", (self.workspace,))
         for ws in self.extract_workspaces:
@@ -225,5 +232,6 @@ class Settings:
             extract_cloud_timeout_s=float(env.get("EXTRACT_CLOUD_TIMEOUT_S") or DEFAULT_EXTRACT_CLOUD_TIMEOUT_S),
             extract_steps=(env.get("EXTRACT_STEPS") or DEFAULT_EXTRACT_STEPS).strip().lower(),
             extract_tag_prompt=(env.get("EXTRACT_TAG_PROMPT") or DEFAULT_EXTRACT_TAG_PROMPT).strip().lower(),
+            extract_step1_tags=(env.get("EXTRACT_STEP1_TAGS") or DEFAULT_EXTRACT_STEP1_TAGS).strip().lower(),
             extract_workspaces=_parse_origins(env.get("EXTRACT_WORKSPACES")),
         )
