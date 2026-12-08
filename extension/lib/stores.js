@@ -83,6 +83,26 @@ export async function loadBlocklist() {
   }
 }
 
+/* ───────────── 출처 정책(T-214, ADR 0016) ───────────── */
+// 말풍선 "커뮤니티에서 확인한 사실" 줄의 사이트 이름을 정책 파일에서 찾는다. 번들 파일만 읽는다.
+// 못 읽으면 null(사이트 이름 없이 문구만 보인다). 다음 호출 때 다시 읽는다
+let sourcePolicyCache = null;
+
+export async function loadSourcePolicy() {
+  if (sourcePolicyCache) return sourcePolicyCache;
+  try {
+    const res = await fetch(chrome.runtime.getURL('data/common/source-policy.json'));
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const data = await res.json();
+    if (!data?.interests || typeof data.interests !== 'object') throw new Error('interests 없음');
+    sourcePolicyCache = data;
+    return data;
+  } catch (e) {
+    console.warn('[source-policy] 출처 정책을 못 읽었어요', e);
+    return null;
+  }
+}
+
 /* ───────────── 사용자 저장소 어댑터 ───────────── */
 // 모든 어댑터는 같은 모양: getSession, login, logout, loadOverlay, saveOverlay
 

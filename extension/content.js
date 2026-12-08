@@ -458,6 +458,9 @@
         .chip.alt, .chip.reason { cursor: pointer; padding: 3px 10px; background: transparent; border: 1px solid var(--line); color: var(--ink); }
         .chip.reason { color: var(--muted); }
         .chip.ver { background: transparent; color: var(--muted); padding-left: 2px; padding-right: 2px; }
+        /* 커뮤니티 출처 줄(T-214): 근거 칩 아래 작은 한 줄. 색은 테마 변수(메이플 툴팁·중립 모두) */
+        .srcnote { margin: 4px 0 0; font-size: 11.5px; color: var(--muted); }
+        .srcnote::before { content: ''; display: inline-block; width: 6px; height: 6px; margin-right: 6px; border-radius: 50%; background: var(--accent); vertical-align: 1px; }
         .chip.alt:hover, .chip.reason:hover { background: var(--chip-bg); }
         /* 이어 묻기 (T-216, ADR 0017): 같은 테마 토큰을 쓴다(관심사 테마를 따름, 규칙 6) */
         .fu { max-height: 240px; overflow-y: auto; }
@@ -497,7 +500,9 @@
   // 근거 옆 "검수 2026-10"(T-118): 공통 노드의 검수 날짜를 연-월로. 사용자 노드·날짜 없음이면 안 보인다
   function verifiedChip(ev) {
     const ym = ev.source !== 'user' && /^\d{4}-\d{2}-\d{2}$/.test(ev.verifiedAt || '') ? ev.verifiedAt.slice(0, 7) : '';
-    return ym ? `<span class="chip ver" title="공식 자료로 사실을 확인한 달이에요">검수 ${esc(ym)}</span>` : '';
+    // 커뮤니티 출처 노드(T-214)는 공식 자료만으로 확인한 게 아니라서 제목을 바꾼다
+    const title = ev.sourceNote ? '출처 자료로 사실을 확인한 달이에요' : '공식 자료로 사실을 확인한 달이에요';
+    return ym ? `<span class="chip ver" title="${title}">검수 ${esc(ym)}</span>` : '';
   }
 
   // 말풍선 배치(T-109): 호버할 때 정한 줄(lineIndex)의 지금 rect 아래, 넘치면 그 줄 위. 가로는 호버 때 커서 x(anchorX).
@@ -785,6 +790,8 @@
       }
       if (r.evidence && !state.busy) {
         html += `<div class="chips"><span class="chip ${r.evidence.source === 'user' ? 'user' : ''}" title="${r.evidence.source === 'user' ? '내 저장소' : '공통 저장소'}">근거: ${esc(r.evidence.nodeLabel)}</span>${verifiedChip(r.evidence)}${r.evidence.tagLabel ? `<span class="chip tag" title="공유하는 추상 구조">${esc(r.evidence.tagLabel)}</span>` : ''}${r.feedbackApplied ? '<span class="chip fb" title="내가 남긴 피드백으로 바뀐 결과예요">내 피드백 반영</span>' : ''}</div>`;
+        // 근거가 커뮤니티 출처 노드면 한 줄(T-214). 문구는 background가 출처 정책으로 만든다
+        if (r.evidence.sourceNote?.text) html += `<div class="srcnote" title="커뮤니티 글에서 읽은 사실을 다른 출처와 맞춰 보고 우리 말로 적었어요">${esc(r.evidence.sourceNote.text)}</div>`;
       }
       const thumbs = state.thanked
         ? '<span class="thanks">고마워요</span>'
