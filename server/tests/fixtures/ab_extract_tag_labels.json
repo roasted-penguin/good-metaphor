@@ -1,6 +1,6 @@
 {
- "_comment": "T-236 손 판정: 게임 개념 → 태그 연결이 입력 글로 뒷받침되는지. 기준: 그 개념 자체의 규칙을 글이 말하고 태그 설명과 맞으면 ok. 그래프 노드 tags에 없어도 글이 말하면 ok(그래프 일치와 다름). why는 틀린 이유, from은 처음 나온 곳. 범위: gemma4:12b think=off 고정본 20청크의 한 번 추출, 2단계 v1(T-233), 2단계 v2(T-236) 결과. (청크, 개념, 태그)마다 하나라 출처가 달라도 같은 짝은 같은 판정.",
- "source": "gemma4:12b think=off: 한 번 추출·steps=two(T-233)·steps=two tag=v2(T-236), 2026-12-09",
+ "_comment": "T-236 손 판정: 게임 개념 → 태그 연결이 입력 글로 뒷받침되는지. 기준: 그 개념 자체의 규칙을 글이 말하고 태그 설명과 맞으면 ok. 그래프 노드 tags에 없어도 글이 말하면 ok(그래프 일치와 다름). why는 틀린 이유, from은 처음 나온 곳. 범위: gemma4:12b think=off 고정본 20청크의 한 번 추출, 2단계 v1(T-233), 2단계 v2(T-236) 결과. (청크, 개념, 태그)마다 하나라 출처가 달라도 같은 짝은 같은 판정. T-238: 홀드아웃 고정본(ab_extract_chunks_holdout.json, 가이드 20개 첫 청크)의 2단계 v2 결과(1단계 연결 + 2단계 연결) 전부를 같은 기준으로 더함(from = 홀드아웃 2단계 v2). verify·verify-all·drop은 이 연결의 부분집합이라 미판정이 생기지 않는다.",
+ "source": "gemma4:12b think=off: 한 번 추출·steps=two(T-233)·steps=two tag=v2(T-236), 2026-12-09; 홀드아웃 gemma4:12b think=off steps=two tag=v2(T-238), 2026-12-09",
  "labels": [
   {
    "chunk": "guide-377-0",
@@ -672,6 +672,392 @@
    "ok": false,
    "from": "1단계(2단계 실행)",
    "why": "이벤트 기간은 하루 시간대 제한이 아님"
+  },
+  {
+   "chunk": "guide-374-0",
+   "entity": "주문서 강화",
+   "label": "정해진 도전 횟수",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-374-0",
+   "entity": "주문서 강화",
+   "label": "확률형 강화",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-374-0",
+   "entity": "주문의 흔적 피버 타임",
+   "label": "한시적 배율 효과",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-379-0",
+   "entity": "연금술",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-379-0",
+   "entity": "장비 제작",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-379-0",
+   "entity": "장신구 제작",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-379-0",
+   "entity": "전문기술",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-379-0",
+   "entity": "채집",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-386-0",
+   "entity": "하이퍼 스탯",
+   "label": "꾸준한 누적 성장",
+   "ok": false,
+   "why": "레벨업마다 포인트를 받는 것이지 매일 쌓아야 하는 구조가 아님",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-386-0",
+   "entity": "하이퍼 스탯",
+   "label": "단계별 비용 증가",
+   "ok": false,
+   "why": "구간별 포인트 지급량이 늘어나는 이야기, 단계마다 비용이 커진다는 말은 청크에 없음",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-386-0",
+   "entity": "하이퍼 스탯",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-392-0",
+   "entity": "어빌리티",
+   "label": "단계별 비용 증가",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-392-0",
+   "entity": "어빌리티",
+   "label": "무작위 재추첨",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-392-0",
+   "entity": "어빌리티 재설정",
+   "label": "단계별 비용 증가",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-392-0",
+   "entity": "어빌리티 재설정",
+   "label": "무작위 재추첨",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-404-0",
+   "entity": "V 매트릭스",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-404-0",
+   "entity": "특수 코어",
+   "label": "기간당 한도",
+   "ok": false,
+   "why": "7일 뒤 소멸하는 사용 기한이지 기간 안 횟수·양 상한이 아님",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-408-0",
+   "entity": "아티팩트 크리스탈",
+   "label": "공유되는 누적 혜택",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-408-0",
+   "entity": "아티팩트 크리스탈",
+   "label": "재사용 대기",
+   "ok": false,
+   "why": "능력치 유효기간 이야기, 쓴 뒤 기다려야 다시 쓰는 제약이 아님",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-408-0",
+   "entity": "유니온 아티팩트",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-411-0",
+   "entity": "환생의 불꽃",
+   "label": "기간당 한도",
+   "ok": false,
+   "why": "가위 사용 가능 횟수는 기간이 없는 거래 횟수 제한이지 기간당 상한이 아님",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-411-0",
+   "entity": "환생의 불꽃",
+   "label": "확률형 강화",
+   "ok": false,
+   "why": "확률로 추가 옵션을 다시 뽑는 재설정이지 성공·실패가 쌓이는 강화가 아님",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-416-0",
+   "entity": "소울 인챈터",
+   "label": "확률형 강화",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-425-0",
+   "entity": "MVP 등급",
+   "label": "기간당 한도",
+   "ok": false,
+   "why": "주 단위로 등급을 다시 매기는 것이지 기간 안 횟수·양 상한이 아님",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-425-0",
+   "entity": "MVP 등급",
+   "label": "단계적 해금",
+   "ok": false,
+   "why": "구매 금액 문턱으로 정하는 등급이지 앞 단계를 끝내야 열리는 구조가 아님",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-425-0",
+   "entity": "MVP 등급",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-425-0",
+   "entity": "MVP 멤버십",
+   "label": "단계적 해금",
+   "ok": false,
+   "why": "사용 금액에 따른 혜택이라는 소개뿐, 앞 단계를 끝내야 열리는 구조가 아님",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-436-0",
+   "entity": "친밀도",
+   "label": "꾸준한 누적 성장",
+   "ok": false,
+   "why": "쌓으면 레벨이 오른다는 말뿐, 매일 조금씩 쌓아야 하고 몰아서 못 한다는 제약이 없음",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-436-0",
+   "entity": "펫",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-448-0",
+   "entity": "데일리 기프트",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-448-0",
+   "entity": "데일리 기프트",
+   "label": "한시적 배율 효과",
+   "ok": false,
+   "why": "MVP 등급에 따른 특정 일차 보상 배수이지 정해진 시간·기간에만 커지는 효과가 아님",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-454-0",
+   "entity": "룬",
+   "label": "재사용 대기",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-454-0",
+   "entity": "룬",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-462-0",
+   "entity": "파티퀘스트",
+   "label": "기간당 한도",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-462-0",
+   "entity": "파티퀘스트",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-464-0",
+   "entity": "더 시드",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-464-0",
+   "entity": "더 시드",
+   "label": "재사용 대기",
+   "ok": false,
+   "why": "쉼터에서 이어 하기는 쓴 뒤 기다려야 다시 쓰는 제약이 아님",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-464-0",
+   "entity": "더 시드",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-465-0",
+   "entity": "아케인리버 스페셜 컨텐츠",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-465-0",
+   "entity": "에르다 스펙트럼",
+   "label": "기간당 한도",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-465-0",
+   "entity": "에르다 스펙트럼",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-467-0",
+   "entity": "몬스터 컬렉션",
+   "label": "공유되는 누적 혜택",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-468-0",
+   "entity": "무릉도장",
+   "label": "기간당 한도",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-468-0",
+   "entity": "무릉도장",
+   "label": "재사용 대기",
+   "ok": false,
+   "why": "준비 시간 뒤 제한 시간이 흐른다는 이야기, 쓴 뒤 기다려야 다시 쓰는 제약이 아님",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-468-0",
+   "entity": "무릉도장",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-468-0",
+   "entity": "무릉도장 포인트샵",
+   "label": "기간당 한도",
+   "ok": false,
+   "why": "하루 3번은 무릉도장 도전 규칙이지 포인트샵 규칙이 아님(subject '무릉도장'이 이름에 들어 통과)",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-468-0",
+   "entity": "무릉도장 포인트샵",
+   "label": "최소 요구 조건",
+   "ok": false,
+   "why": "Lv.105는 무릉도장 도전 자격이지 포인트샵 규칙이 아님(subject '무릉도장'이 이름에 들어 통과)",
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-469-0",
+   "entity": "일반모드",
+   "label": "기간당 한도",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-469-0",
+   "entity": "일반모드",
+   "label": "위험과 보상 맞바꾸기",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-469-0",
+   "entity": "일반모드",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-470-0",
+   "entity": "에픽 던전",
+   "label": "기간당 한도",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-470-0",
+   "entity": "에픽 던전",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-470-0",
+   "entity": "하이마운틴",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v2(T-238)"
   }
  ]
 }
