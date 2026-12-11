@@ -25,6 +25,13 @@ from app.extract import (
     tag_link_user,
 )
 from app.extract import (
+    DEFAULT_TAG_LINK_TYPES,
+    TAG_LINK_TYPE_MODES,
+    retype_unknown_abstract,
+    rule_mention,
+)
+from app.extract import filter_extraction
+from app.extract import (
     DEFAULT_STEP1_TAGS,
     STEP1_TAG_MODES,
     TAG_VERIFY_MARK,
@@ -173,7 +180,7 @@ def test_parse_tag_links_reads_fence_first_and_keeps_subject():
 
 
 def test_tag_link_system_prompt_v2_asks_subject(graph, vocab):
-    assert TAG_PROMPT_VARIANTS == ("v1", "v2")
+    assert TAG_PROMPT_VARIANTS == ("v1", "v2", "v3")
     v1, v2 = tag_link_system_prompt(graph, "v1"), tag_link_system_prompt(graph, "v2")
     assert v2 == tag_link_system_prompt(graph) and "subject" not in v1  # 운영 기본은 v2(T-236), v1은 T-233 그대로
     assert v2.startswith(TAG_LINK_MARK) and '"subject"' in v2 and "[개념] 자체의 규칙" in v2
@@ -181,7 +188,7 @@ def test_tag_link_system_prompt_v2_asks_subject(graph, vocab):
     for name in ("결정석", "주간 보스", "예시"):
         assert name not in v2
     with pytest.raises(ValueError):
-        tag_link_system_prompt(graph, "v3")
+        tag_link_system_prompt(graph, "v4")
 
 
 def test_concept_names_and_subject_matches(graph):
@@ -298,10 +305,102 @@ def test_drop_step1_tag_relations_keeps_listed_and_other_relations(vocab):
 
 
 def test_tag_verify_prompt_v2_adds_gate_and_part_subject_rules(graph):
-    assert TAG_VERIFY_VARIANTS == ("v1", "v2")
+    assert TAG_VERIFY_VARIANTS == ("v1", "v2", "v3")
     v1, v2 = tag_verify_system_prompt(graph, "v1"), tag_verify_system_prompt(graph, "v2")
-    assert v2 == tag_verify_system_prompt(graph) and v2.startswith(TAG_VERIFY_MARK)  # 운영 기본 v2(T-238)
+    assert v2.startswith(TAG_VERIFY_MARK)
     assert "단계적 해금에 맞는다" in v2 and "단계적 해금에 맞는다" not in v1
     assert "[개념]의 일부" in v2 and "[개념]의 일부" not in v1 and "진행 기간" in v2
     with pytest.raises(ValueError):
-        tag_verify_system_prompt(graph, "v3")
+        tag_verify_system_prompt(graph, "v4")
+
+
+def test_tag_verify_prompt_v3_keeps_v2_rules_and_asks_evidence_first(graph):
+    """v3(T-240): v2 규칙 그대로 + 근거 구절·대상을 먼저 쓰고 ok는 마지막(JSON 키 순서도)."""
+    v2, v3 = tag_verify_system_prompt(graph, "v2"), tag_verify_system_prompt(graph, "v3")
+    rules = [line for line in v2.split("[통제 어휘]")[0].splitlines() if line and not line.startswith("JSON")]
+    assert all(line in v3 for line in rules)
+    assert "가장 잘 뒷받침하는 구절을 찾아" in v3 and "가장 잘 뒷받침하는" not in v2
+    assert "[개념]에 딸린 값" in v3 and "[개념]에 딸린 값" not in v2
+    assert '{"evidence": "...", "subject": "...", "ok": true, "confidence": 0.0}' in v3
+    assert '{"ok": true, "confidence": 0.0, "evidence": "...", "subject": "..."}' in v2
+    # 읽는 쪽은 키 순서와 상관없다
+    assert parse_tag_verify('{"evidence": "a", "subject": "b", "ok": true, "confidence": 0.9}') == {
+        "ok": True, "confidence": 0.9, "evidence": "a", "subject": "b"}
+
+
+def test_subject_matches_strict_rejects_shorter_subject_unless_generic_suffix():
+    """strict(T-240): subject가 개념 이름을 품으면 맞음. subject가 이름의 앞부분이면 꼬리가 강화·시스템·콘텐츠일 때만."""
+    assert subject_matches("V 매트릭스 포인트", ["V 매트릭스"], "strict")  # 하위 항목
+    assert subject_matches("몬스터파크", ["몬스터파크", "몬파"], "strict")
+    assert subject_matches("스타포스", ["스타포스 강화"], "strict")  # 일반 꼬리말
+    assert not subject_matches("무릉도장", ["무릉도장 포인트샵"], "strict")  # 따로 있는 시설
+    assert not subject_matches("메소마켓", ["메소"], "strict") and subject_matches("메소마켓", ["메소"])  # 낱말이 아님
+    assert subject_matches("하위 아케인리버 지역의 일일 퀘스트", ["일일 퀘스트"], "strict")  # 낱말로 듦
+    assert subject_matches("V매트릭스", ["V 매트릭스"], "strict")  # 공백 무시로 같음
+    assert subject_matches("챌린저스 패스 레벨, 주간미션 진행도", ["주간 미션"], "strict")
+    assert subject_matches("무릉도장", ["무릉도장 포인트샵"])  # contain(기본)은 통과(T-238까지)
+    assert not subject_matches("버닝", ["버닝 필드"], "strict") and not subject_matches("", ["x"], "strict")
+    with pytest.raises(ValueError):
+        subject_matches("a", ["a"], "loose")
+
+
+def test_select_tag_links_and_tag_verified_take_subject_mode(vocab):
+    text = "무릉도장 포인트는 일주일에 최대 3000점까지 얻는다."
+    items = [{"label": "기간당 한도", "confidence": 0.9, "evidence": "일주일에 최대 3000점까지", "subject": "무릉도장"}]
+    names = ["무릉도장 포인트샵"]
+    assert len(select_tag_links(items, text, vocab, subject_names=names)[0]) == 1
+    picked, why = select_tag_links(items, text, vocab, subject_names=names, subject_mode="strict")
+    assert picked == [] and why["subject"] == 1
+    ans = {"ok": True, "confidence": 0.9, "evidence": "일주일에 최대 3000점까지", "subject": "무릉도장"}
+    assert tag_verified(ans, text, names) is None and tag_verified(ans, text, names, subject_mode="strict") == "subject"
+
+
+def test_rule_mention_needs_rule_word_on_line_or_next_line():
+    text = "익스트림 골드\n30분간 경험치 획득량 10% 증가\n\n오염된 곰의 체력이 감소됩니다.\n메소\n코어 젬스톤 50개"
+    assert rule_mention(text, "익스트림 골드")  # 표: 이름 칸 다음 줄이 설명
+    assert not rule_mention(text, "오염된 곰")  # 수치 조정 줄(증가·감소)은 규칙 표지가 아님
+    assert not rule_mention(text, "메소") and not rule_mention(text, "없는 이름") and not rule_mention(text, "")
+
+
+def test_tag_link_targets_wide_adds_rule_like_items_and_regions_after_systems(vocab):
+    """wide(T-240): 게임시스템 뒤에 규칙처럼 쓰인 아이템·지역·재화(보스는 아님)를 묻는다. system은 지금 그대로."""
+    text = ("무릉도장은 하루 1회 입장 가능. 파티 퀘스트\n레벨 50 이상만 입장\n메소 획득\n"
+            "스타포스 강화\n주간 보스는 일주일에 최대 12회")
+    ents = [
+        {"name": "무릉도장", "type": "지역"},
+        {"name": "스타포스 강화", "type": "게임시스템"},
+        {"name": "파티 퀘스트", "type": "아이템"},
+        {"name": "메소", "type": "재화"},  # 규칙 표지 없음
+        {"name": "주간 보스", "type": "보스"},  # 넓힌 유형 밖
+    ]
+    assert [t["name"] for t in tag_link_targets(ents, [], vocab)] == ["스타포스 강화"]
+    assert [t["name"] for t in tag_link_targets(ents, [], vocab, "system", text)] == ["스타포스 강화"]
+    wide = tag_link_targets(ents, [], vocab, "wide", text)
+    assert [t["name"] for t in wide] == ["스타포스 강화", "무릉도장", "파티 퀘스트"] and wide[1]["type"] == "지역"
+    assert TAG_LINK_TYPE_MODES == ("system", "wide") and DEFAULT_TAG_LINK_TYPES in TAG_LINK_TYPE_MODES
+    with pytest.raises(ValueError):
+        tag_link_targets(ents, [], vocab, "all", text)
+
+
+def test_tag_link_system_prompt_v3_adds_item_table_rules_only(graph):
+    # T-245: v3 = v2 + 표 효과 칸·아이템 효과도 그 개념의 규칙이라는 두 줄. 기본은 v2 그대로
+    v2, v3 = tag_link_system_prompt(graph, "v2"), tag_link_system_prompt(graph, "v3")
+    assert v3.startswith(TAG_LINK_MARK) and '"subject"' in v3 and "[개념] 자체의 규칙" in v3
+    assert "효과 칸" in v3 and "효과 칸" not in v2 and "정해진 시간 동안" in v3
+    assert [x for x in v3.splitlines() if x not in v2.splitlines()] and set(v2.splitlines()) <= set(v3.splitlines())
+    assert tag_link_system_prompt(graph) == v2
+
+
+def test_retype_unknown_abstract_only_in_text_non_vocab(vocab):
+    # T-245 guide-387: 1단계가 "파티"를 추상구조로 내면 목록 밖이라 버려져 2단계가 묻지 못했다
+    text = "레벨 10이상이 되면 파티 생성 혹은 파티장 양도로 파티장이 되어 파티를 이끌 수 있습니다."
+    label = vocab[0]
+    ents = [{"name": "파티", "type": "추상구조"}, {"name": label, "type": "추상구조"},
+            {"name": "지어낸 구조", "type": "추상구조"}, {"name": "레벨", "type": "게임시스템"},
+            {"entity_name": "파티장", "entity_type": "추상구조"}]
+    out = retype_unknown_abstract(ents, vocab, text)
+    assert [e.get("type", e.get("entity_type")) for e in out] == ["게임시스템", "추상구조", "추상구조", "게임시스템", "게임시스템"]
+    assert ents[0]["type"] == "추상구조"  # 입력은 그대로
+    kept, _ = filter_extraction(out, [], vocab)
+    assert "파티" in [e.get("name") for e in kept] and "지어낸 구조" not in [e.get("name") for e in kept]
+    assert [t["name"] for t in tag_link_targets(out, [], vocab)] == ["파티", "레벨", "파티장"]

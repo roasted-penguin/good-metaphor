@@ -83,3 +83,17 @@ def test_종료_유예가_추출_워커_대기_상한보다_길다():
 
     grace = load_service()["stop_grace_period"]
     assert grace.endswith("s") and int(grace[:-1]) > THREAD_DRAIN_TIMEOUT_S
+
+
+def test_e5_대상과_미리_계산_벡터_마운트():
+    # RESCORE_EMBEDDER=e5(T-241): 이미지 대상은 .env의 SERVER_TARGET, 그래프 벡터는 확장 파일을 읽기 전용으로
+    service = load_service()
+    assert service["build"]["target"] == "${SERVER_TARGET:-e5}"
+    mounts = [v.split(":") for v in service["volumes"]]
+    vec = [m for m in mounts if m[1] == "/data/vectors"]
+    assert len(vec) == 1 and vec[0][2] == "ro"
+    assert (SERVER_DIR / vec[0][0]).resolve() == REPO_ROOT / "extension" / "data" / "vectors"
+    assert service["environment"]["VECTORS_PATH"] == "/data/vectors/maplestory.json"
+    docker = (SERVER_DIR / "Dockerfile").read_text(encoding="utf-8")
+    assert "AS e5" in docker and "AS app" in docker
+    assert docker.rstrip().splitlines()[-1] == "FROM e5"  # 대상을 안 주면 e5(기본)

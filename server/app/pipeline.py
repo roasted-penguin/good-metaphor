@@ -44,7 +44,7 @@ class AnalogyRequest:
 class AnalogyPipeline:
     def __init__(self, graph: dict[str, Any], keyword_llm: LLM, analogy_llm: LLM, retriever: Retriever,
                  analogy_model: str, blocklist: list[dict[str, Any]] | None = None,
-                 embedder_id: str | None = None) -> None:
+                 embedder_id: str | None = None, query_mode: str = "keywords", rank_mode: str = "context") -> None:
         self.graph = graph
         self.keyword_llm = keyword_llm
         self.analogy_llm = analogy_llm
@@ -52,6 +52,9 @@ class AnalogyPipeline:
         self.analogy_model = analogy_model
         # 검색 인덱스의 임베더("ollama:bge-m3" 등). 평가 도구 관문 줄이 서버 쪽 임베더 이름으로 찍는다(T-142)
         self.embedder_id = embedder_id
+        # 검색 질의(QUERY_MODE)·순위(RANK_MODE) 방식(T-183). debug.rank로 평가 기록에 남긴다
+        self.query_mode = query_mode
+        self.rank_mode = rank_mode
         # 승인된 금칙어 카드만(없으면 빈 목록)
         self.blocklist = active_terms(blocklist or [])
         self.tags = [t for t in graph.get("tags", []) if t.get("label")]
@@ -71,8 +74,12 @@ class AnalogyPipeline:
         graph = self.graph
 
         # 1) 질의 키워드. hl은 공통 그래프 태그 라벨만 남긴다(규칙 9). 해석 실패면 키워드 없이 검색한다
-        system, user = build_keyword_prompt(req.sentence, req.page_title, self.tags)
-        hl, ll = parse_keywords(await self._complete(self.keyword_llm, system, user, json=True), self.tag_labels)
+        # QUERY_MODE=sentence(T-183)면 키워드 LLM을 부르지 않고 문장 자체로 찾는다(통제 어휘 밖 키워드도 생기지 않는다)
+        if self.query_mode == "sentence":
+            hl, ll = [req.sentence], [req.sentence]
+        else:
+            system, user = build_keyword_prompt(req.sentence, req.page_title, self.tags)
+            hl, ll = parse_keywords(await self._complete(self.keyword_llm, system, user, json=True), self.tag_labels)
 
         # 2) 검색(상위 3)
         try:
@@ -80,7 +87,8 @@ class AnalogyPipeline:
         except RetrieverUnavailable as e:
             log.warning("검색기 준비 안 됨: %s", e)
             # 사용자에게는 짧게. 할 일(다시 시드 명령)은 /health의 index.reason과 로그에 있다(T-140)
-            raise PipelineError(503, "검색 인덱스가 아직 준비되지 않았어요.") from e
+            # e5 모델 준비 안 됨(T-241)은 따로 알린다. 할 일은 /health의 rank.reason
+            raise PipelineError(503, e.user_message or "검색 인덱스가 아직 준비되지 않았어요.") from e
         except RetrieverError as e:
             log.warning("검색 실패: %s", e)
             raise PipelineError(502, "검색 중에 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.") from e
@@ -177,6 +185,7 @@ class AnalogyPipeline:
                 "llmRetries": 0,
                 "user": None,
                 "keywords": {"hl": hl, "ll": ll},
+                "rank": {"mode": self.rank_mode, "query": self.query_mode},
                 "ending": ending,
                 **({"grounding": grounding} if grounding is not None else {}),
                 **({"blocked": blocked} if blocked is not None else {}),

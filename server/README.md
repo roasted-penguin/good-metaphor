@@ -95,6 +95,26 @@ EMBEDDING_PROVIDER=ollama .venv/bin/python -m app.seed   # 맥의 Ollama bge-m3�
 - `server/rag_storage/`는 커밋하지 않고 도커 이미지에도 넣지 않아요.
 - 서버는 `LIGHTRAG_WORKING_DIR/WORKSPACE/`에 인덱스 파일(`graph_chunk_entity_relation.graphml`, `vdb_entities.json`)이 있으면 첫 검색 때 LightRAG를 한 번 열어 써요. 없으면 `/v1/analogy`가 503("검색 인덱스가 아직 준비되지 않았어요.", 시드 명령은 `/health`의 `index.reason`)이고, 서버가 뜬 뒤 처음 시드하면 재시작 없이 잡아요. 다만 서버가 인덱스를 한 번 연 뒤에 다시 시드했다면 서버를 재시작해야 새 인덱스를 읽어요. 서버와 시드의 `EMBEDDING_*` 설정이 같아야 해요(다르면 위 503).
 
+## 후보 순위(T-183)
+
+`/v1/analogy`가 비유 LLM에 넘길 후보 3개를 고르는 방식이에요.
+
+기본은 `RANK_MODE=score` + `QUERY_MODE=sentence` + `RESCORE_EMBEDDER=e5` + `RESCORE_POOL=graph`예요(2026-12-12 판정, ADR 0006 "e5 점수 순위"). 브라우저 확장과 같은 벡터·같은 점수식이라 같은 문장이면 같은 후보가 나오고, 호버 검색이 맥 Ollama를 부르지 않아요(규칙 8). bge-m3 점수 순위로 되돌리려면 `RESCORE_EMBEDDER=index RESCORE_POOL=lightrag`(도커는 `SERVER_TARGET=app`도), T-142 방식까지 되돌리려면 `RANK_MODE=context QUERY_MODE=keywords`.
+
+- `/health`의 `rank`에 `{mode, embedder, pool, ready, reason}`이 있어요. 기본(e5)인데 `node`·모델·`node_modules`가 없으면 `ready: false`와 할 일이 `reason`에 나오고, `/v1/analogy`는 503("검색 모델이 아직 준비되지 않았어요.")이에요. 순위가 브라우저와 달라지므로 bge-m3로 몰래 바꾸지 않아요.
+- 검색 인덱스(시드)는 `RESCORE_POOL=graph`여도 지금처럼 있어야 해요(없으면 503).
+
+- `RANK_MODE=context`: LightRAG hybrid 맥락의 개체 등장 순서(T-142까지). 점수는 순위로 매긴 1.0·0.9·0.8이에요.
+- `RANK_MODE=score`: LightRAG에서 개체를 넓게(`RESCORE_POOL_K`, 기본 80) 받아, 그 노드들을 인덱스와 같은 임베딩(bge-m3)으로 브라우저와 같은 점수식으로 다시 매겨요(`app/rescore.py`). 점수 = 직접 유사도 × `directWeight` + 최고 태그 유사도(− `tagPenalty`) × `tagWeight` + 별칭 가산(`aliasBoost`, 약한 별칭은 메이플 단서가 있을 때만). 값은 확장 `config/admin.json`의 `retrieval`을 그대로 읽어요(`ADMIN_CONFIG_PATH`, 도커는 compose가 읽기 전용으로 마운트). 임베딩 글(노드: 태그 설명 + 예문 + 라벨 + 사실, 태그: 설명 + 예문)도 확장 `embedItems`와 같아요. 그래프 벡터는 첫 검색 때 한 글씩 임베딩해 메모리에 둬요(약 180개, 맥 Ollama로 수 초).
+- `RESCORE_POOL=graph`(기본)면 LightRAG에 묻지 않고 공통 그래프 전체를 점수로 매겨요. `lightrag`면 LightRAG 맥락의 노드만 매기는데, 지금 그래프 크기에서는 1위가 늘 그 안에 있어 hit@1이 같고, 질의 임베딩 때문에 호버마다 인덱스 임베딩(맥 bge-m3)을 불러요.
+- `QUERY_MODE=keywords`: Gemini 키워드(hl·ll)로 LightRAG를 찾아요. `QUERY_MODE=sentence`: 키워드 LLM을 부르지 않고 문장 자체를 hl·ll로 넘겨요(호버당 LLM 호출 1번). `score`에서는 1위가 늘 LightRAG 후보 모음 안에 있어 두 질의의 순위가 같았어요.
+- `RESCORE_EMBEDDER`(T-241): 점수 순위에 쓰는 임베딩이에요. `e5`(기본)는 확장과 같은 `Xenova/multilingual-e5-base` q8, `index`는 인덱스와 같은 임베딩(`EMBEDDING_*`, bge-m3)이에요.
+  - `e5`는 Node 보조 프로세스(`e5/embed.mjs`)가 확장 오프스크린과 같은 onnxruntime-web(WASM, 스레드 1개)·토크나이저·풀링으로 질의를 임베딩해요. 네이티브 onnxruntime(파이썬·Node)은 q8 결과가 달라(코사인 0.94~1.0) 쓰지 않아요(ADR 0011). 그래프 글은 확장 미리 계산 벡터(`extension/data/vectors/<관심사>.json`, `VECTORS_PATH`, 기본은 공통 그래프 폴더 옆 `vectors/`)를 쓰고, 없는 글만 임베딩해요. 그래서 같은 문장이면 브라우저와 같은 후보 순위가 나와요.
+  - 필요한 것: `node`(22, `E5_NODE`), `e5/` 옆이나 저장소 루트의 `node_modules`(onnxruntime-web·@huggingface/tokenizers, 판본은 `e5/package.json`이 루트 package-lock과 같게 고정), 모델 폴더(`E5_MODEL_DIR`, 기본은 평가 도구가 받아 둔 `node_modules/@huggingface/transformers/.cache/Xenova/multilingual-e5-base`). 모델만 따로 받으려면 `.venv/bin/python e5/fetch_model.py <폴더>`(커밋·sha256 고정).
+  - 도커 기본 대상(`e5`)에 다 들어 있어요(`docker compose build`). 이미지에 Node(122MB)·의존성(23MB)·모델(283MB)이 들어가 `app` 대상 435MB → `e5` 대상 875MB예요(2026-12-12 `docker images`, arm64). 보조 프로세스 메모리는 컨테이너(리눅스 arm64)에서 최대 약 1.6GB, 모델을 읽은 뒤 약 1.2~1.5GB(WASM 메모리는 줄지 않아요)이고, 질의 한 문장 약 0.15초예요. t4g.medium(4GB)에는 들어가지만 여유를 보고 써요.
+  - 평가: `RESCORE_EMBEDDER=e5 .venv/bin/python -m tools.rescore_eval`(HTTP·비유 LLM 없이 같은 함수로 평가셋·검증·홀드아웃, `--lightrag`면 시드 인덱스의 후보 모음, `--compare 기준.json`이면 문장별 회귀).
+- 응답 `debug.rank`에 `{mode, query}`가 찍혀요. 파이썬 점수식이 확장 `retrieve()`와 같은지는 `tests/test_rescore.py`가 기준 파일(`tests/fixtures/rescore_parity.json`, 확장 `tests/unit/rescore-parity.test.mjs`가 만듦)로 확인해요. `retrieval.js` 점수식을 바꾸면 `RESCORE_PARITY_WRITE=1 node --test tests/unit/rescore-parity.test.mjs`로 다시 만들고 `rescore.py`도 같이 고쳐요.
+
 ## 추출 큐 워커(T-414, 서버에 붙임 T-161)
 
 `EXTRACT_OLLAMA_URL`이 있으면 서버(`uvicorn app.main:app`)가 뜰 때 주기 루프(`run_forever`, `EXTRACT_INTERVAL_S`마다)를 백그라운드로 돌려요. 따로 띄울 프로세스는 없어요. 아래 CLI는 큐에 넣기·상태 보기·손으로 창 한 번 돌리기용이에요.
@@ -110,7 +130,7 @@ EXTRACT_OLLAMA_URL=http://<맥 테일넷 주소>:11434 .venv/bin/python -m app.e
 - 같은 `docId`를 다시 넣으면 새 판본에 없는 그 문서의 기존 청크 중 `pending`·`failed`는 큐에서 빼고, `done`·`running`은 남기되 `stale: true`로 표시해요(다시 추출하지 않아요). LightRAG에서 낡은 청크를 지우는 건 T-421(`adelete_by_doc_id`)에서 해요. CLI는 넣은 수·뺀 수·낡음 표시 수를 한 줄로 알려 줘요. 빈 문서(공백뿐)는 큐를 건드리지 않고 "빈 문서는 넣을 수 없어요."로 거절해요(CLI는 0이 아닌 종료 코드).
 - `--doc-id`가 없으면 `file:` + 파일의 절대 경로(정규화)를 써요(이름만 같은 다른 폴더 파일과 겹치지 않게). 운영에서는 `--doc-id <출처 URL>#<판본>`을 줘요.
 - 창마다 맥에 `GET /api/tags`(2초)로 묻고, 답하면 청크를 하나씩(동시 1) `/api/chat`(JSON 모드, `num_ctx` 16384, 600초)으로 추출해요. 목록 밖 추상구조는 버리고(`filter_extraction`, 규칙 9) 삽입 콜백이 끝나야 `done`이에요.
-- 맥 추출은 기본 2단계예요(`EXTRACT_STEPS=two`, T-233). (1) 엔티티·관계 추출 → 프롬프트 예시를 베낀 엔티티·관계를 버림(`filter_example_copies`) → (2) 게임시스템 개념마다 짧은 프롬프트로 통제 어휘 태그만 물어, 확신 0.7 이상이고 근거 구절이 원문에 그대로 있는 답만 개념당 2개까지 `개념 → 태그` 관계로 더해요(이미 있는 엔티티·관계는 겹쳐 넣지 않음). 2단계 프롬프트는 기본 v2예요(`EXTRACT_TAG_PROMPT=v2`, T-236): 답마다 근거 구절이 말하는 대상(`subject`)을 받아, 물은 개념의 이름·별칭과 맞을 때만 이어요(같은 청크의 다른 개념 이야기를 붙이는 틀린 연결을 막음). `v1`이면 T-233 그대로예요. (3) 마지막으로 1단계가 직접 만든 태그 관계와 2단계 연결마다 확인 호출을 한 번 더 해, 그 개념 자체의 규칙이라는 답(ok·확신 0.7 이상·근거 구절이 원문에 있음·`subject`가 그 개념)이 나온 것만 남겨요(`EXTRACT_STEP1_TAGS=verify-all`, T-238, 확인에 청크당 약 45초 더, 확인 답이 JSON이 아니면 그 관계는 버림). 2단계 답이 JSON이 아니면 그 개념만 건너뛰고, 2단계 중 연결이 끊기면 1단계와 같이 청크 실패·창 멈춤이에요. 청크당 약 164초(1단계 121 + 2단계 43, 맥 실측). `EXTRACT_STEPS=one`이면 옛 방식(추출 한 번)이에요. 클라우드 대체는 단계 설정과 상관없이 추출 한 번이에요.
+- 맥 추출은 기본 2단계예요(`EXTRACT_STEPS=two`, T-233). (1) 엔티티·관계 추출 → 프롬프트 예시를 베낀 엔티티·관계를 버림(`filter_example_copies`) → (2) 게임시스템 개념마다 짧은 프롬프트로 통제 어휘 태그만 물어, 확신 0.7 이상이고 근거 구절이 원문에 그대로 있는 답만 개념당 2개까지 `개념 → 태그` 관계로 더해요(이미 있는 엔티티·관계는 겹쳐 넣지 않음). 2단계 프롬프트는 기본 v2예요(`EXTRACT_TAG_PROMPT=v2`, T-236): 답마다 근거 구절이 말하는 대상(`subject`)을 받아, 물은 개념의 이름·별칭과 맞을 때만 이어요(같은 청크의 다른 개념 이야기를 붙이는 틀린 연결을 막음). `v1`이면 T-233 그대로예요. (3) 마지막으로 1단계가 직접 만든 태그 관계와 2단계 연결마다 확인 호출을 한 번 더 해, 그 개념 자체의 규칙이라는 답(ok·확신 0.7 이상·근거 구절이 원문에 있음·`subject`가 그 개념)이 나온 것만 남겨요(`EXTRACT_STEP1_TAGS=verify-all`, T-238, 확인에 청크당 약 45초 더, 확인 답이 JSON이 아니면 그 관계는 버림). 1단계 관계와 2단계 연결이 같은 짝은 확인 없이 남기고, 같은 짝은 청크에서 한 번만 확인해요(`EXTRACT_VERIFY_AGREE=true`, T-240). 2단계 답이 JSON이 아니면 그 개념만 건너뛰고, 2단계 중 연결이 끊기면 1단계와 같이 청크 실패·창 멈춤이에요. 청크당 약 164초(1단계 121 + 2단계 43, 맥 실측). `EXTRACT_STEPS=one`이면 옛 방식(추출 한 번)이에요. 클라우드 대체는 단계 설정과 상관없이 추출 한 번이에요.
 - 처리 중 연결이 끊기면 그 청크를 `failed`로 두고 이번 창을 멈춰요. 다음 창에 다시 해요. 응답 파싱 실패는 그 청크만 `failed`. Ollama가 4xx(모델 이름이 틀림 등)로 답하거나 클라우드가 4xx(키 오류 등)로 답하면 설정 오류라 시도 수·하루 사용 수를 쓰지 않고 창만 멈춰요(`lastError`에 안내, 5xx는 연결 실패와 같음). `EXTRACT_MAX_ATTEMPTS`번 실패하면 포기(`--status`의 "포기").
 - 프로세스가 죽어 `running`으로 남은 청크는 워커를 시작할 때(`--once`, 주기 루프) `pending`으로 돌려요. 시도 수는 그대로라 처리 중 프로세스를 죽이는 청크도 상한에서 멈춰요(포기).
 - 잠금: 큐를 읽고-고치고-쓰는 동안 큐 파일 옆 `extract-queue.lock`(`fcntl.flock`)을 쥐어요. 그래서 서버 안 워커가 도는 중에 `--enqueue`·`--status`를 써도 청크를 잃지 않아요(잠깐 기다릴 수 있어요). `--once`와 주기 루프는 작업 디렉터리의 `worker.lock`도 기다리지 않고 잡아요. 다른 워커가 쥐고 있으면 "다른 추출 워커가 이미 돌고 있어요."로 거절해요(running 복구가 남의 처리 중 청크를 건드리지 않게).
@@ -152,5 +172,13 @@ EXTRACT_OLLAMA_URL=http://<맥 테일넷 주소>:11434 .venv/bin/python -m app.e
 | `EXTRACT_STEPS` | `two` | 맥 추출 단계. `two` = 추출 + 게임시스템마다 태그 연결(T-233), `one` = 추출 한 번 |
 | `EXTRACT_TAG_PROMPT` | `v2` | 2단계 태그 연결 프롬프트. `v2` = 근거 대상(subject)이 물은 개념과 맞는 답만(T-236), `v1` = T-233 그대로 |
 | `EXTRACT_STEP1_TAGS` | `verify-all` | 태그 관계 확인(T-238). `verify-all` = 1단계가 만든 태그 관계와 2단계 연결 모두 확인 호출로 다시 묻고 맞는 것만, `verify` = 1단계 관계만 확인, `drop` = 1단계 태그 관계를 버리고 2단계만, `keep` = T-236 그대로 |
-| `EXTRACT_VERIFY_PROMPT` | `v2` | 확인 호출 프롬프트(T-238). `v2` = 레벨 달성 해금·하위 항목 subject 규칙 더함, `v1` = 처음 판 |
+| `EXTRACT_VERIFY_PROMPT` | `v2` | 확인 호출 프롬프트(T-238). `v2` = 레벨 달성 해금·하위 항목 subject 규칙 더함, `v1` = 처음 판, `v3` = 근거 구절을 먼저 쓰고 ok를 마지막에(T-240, 고정본 맞는 연결은 늘지만 홀드아웃에서 틀린 연결만 늘어 기본 아님) |
+| `EXTRACT_VERIFY_AGREE` | `true` | 두 호출 일치(T-240). `verify-all`에서 1단계 관계와 2단계 연결이 같은 짝은 확인 호출 없이 남김. `false`면 T-238 그대로 |
+| `EXTRACT_TAG_TYPES` | `system` | 2단계로 물을 개념(T-240). `system` = 게임시스템만, `wide` = 규칙처럼 쓰인 아이템·지역·재화도(`strict`와 같이 쓰면 정밀도 83%·84%지만 더한 연결의 60%만 맞고 청크당 약 65초 더 들어 기본 아님) |
+| `EXTRACT_SUBJECT_MATCH` | `contain` | subject 맞추기(T-240). `contain` = 글자가 겹치면 맞음, `strict` = 개념 이름이 낱말로 들 때만("메소마켓" → 메소 막음, `wide`와 같이 쓸 때 정밀도를 지킴, 게임시스템만 물을 때는 홀드아웃에서 맞는 연결 하나를 버려 기본 아님) |
 | `EXTRACT_WORKSPACES` | `WORKSPACE` | 워커가 도는 워크스페이스, 쉼표 구분 |
+| `RANK_MODE` | `score` | 후보 순위. `context` = LightRAG 맥락 순서, `score` = 브라우저와 같은 점수식(T-183, 위 "후보 순위") |
+| `QUERY_MODE` | `sentence` | 검색 질의. `keywords` = Gemini 키워드, `sentence` = 문장 자체(키워드 LLM 안 부름) |
+| `RESCORE_POOL` | `lightrag` | `score`의 후보 모음. `lightrag` = LightRAG 맥락의 노드, `graph` = 공통 그래프 전체 |
+| `RESCORE_POOL_K` | `80` | `score`에서 LightRAG에 달라고 할 개체 수(`QueryParam.top_k`) |
+| `ADMIN_CONFIG_PATH` | 저장소의 `extension/config/admin.json` | 점수식 값(`retrieval`). 못 읽으면 경고하고 기본값(0.45/0.55, 감점·별칭 가산 없음). 도커는 `/data/config/admin.json` |

@@ -408,17 +408,19 @@ def test_apply_steps_tag_prompt_v2_checks_subject_and_lists_links(vocab, graph):
 
 
 def test_tag_labels_fixture_is_well_formed(vocab):
-    """손 판정 파일(T-236, T-238 홀드아웃 더함): 청크는 고정본·홀드아웃에, 라벨은 통제 어휘에, 같은 (청크, 개념, 태그)는 한 번."""
+    """손 판정 파일(T-236, T-238 홀드아웃, T-240 wide 연결, T-242 1단계 v3 연결, T-245 2단계 v3·retype 연결 더함): 청크는 고정본·홀드아웃에, 라벨은 통제 어휘에, 같은 (청크, 개념, 태그)는 한 번."""
     data = json.loads(ab.TAG_LABELS.read_text(encoding="utf-8"))
     tune = {c["id"] for c in json.loads(ab.FIXTURE.read_text(encoding="utf-8"))["chunks"]}
     hold = {c["id"] for c in json.loads(ab.HOLDOUT_FIXTURE.read_text(encoding="utf-8"))["chunks"]}
     labels = data["labels"]
-    assert len(labels) == 143 and sum(x["ok"] for x in labels) == 87
+    assert len(labels) == 203 and sum(x["ok"] for x in labels) == 115
     assert all(x["chunk"] in tune | hold and x["label"] in vocab and isinstance(x["ok"], bool) for x in labels)
     assert {x["from"] for x in labels} == {"2단계 v1", "2단계 v2", "1단계(한 번 추출)", "1단계(2단계 실행)",
-                                          "홀드아웃 2단계 v2(T-238)"}
+                                          "홀드아웃 2단계 v2(T-238)", "고정본 2단계 wide(T-240)", "홀드아웃 2단계 wide(T-240)",
+                                          "고정본 1단계 v3(T-242)", "홀드아웃 1단계 v3(T-242)", "고정본 2단계 v3·retype(T-245)", "홀드아웃 2단계 v3·retype(T-245)"}
     held = [x for x in labels if x["chunk"] in hold]
-    assert len(held) == 53 and all(x["from"] == "홀드아웃 2단계 v2(T-238)" for x in held)
+    assert len(held) == 85 and all(x["from"].startswith("홀드아웃") for x in held)
+    assert all(x["chunk"] in tune for x in labels if x["from"] == "고정본 2단계 wide(T-240)")
     assert len(ab.load_tag_labels()) == len(labels)  # 같은 (청크, 개념, 태그)는 한 번
     assert all(x.get("why") for x in labels if not x["ok"])  # 틀린 것엔 이유
     assert len(ab.load_tag_labels()) == len(labels)
@@ -720,3 +722,257 @@ def test_run_ab_verify_all_reuses_verify_rows(tmp_path):
         assert summaries["m think=off steps=two tag=v2 s1=verify-all vp=v2"]["linkedSystems"] == 2
     finally:
         fake.stop()
+
+
+# ── T-240: 넓힌 개념 범위·subject 엄격·두 호출 일치·확인 v3 ─────────────
+
+
+def test_combo_key_types_suffix():
+    assert ab.combo_key("m", False, steps="two", tag_prompt="v2", types="wide") == "m think=off steps=two tag=v2 types=wide"
+    assert ab.combo_key("m", False, steps="two", tag_prompt="v2", step1_tags="verify-all", verify_prompt="v3",
+                        types="wide") == "m think=off steps=two tag=v2 types=wide s1=verify-all vp=v3"
+    assert ab.combo_key("m", False, steps="two", tag_prompt="v2") == "m think=off steps=two tag=v2"  # system은 그대로
+    assert ab.combo_key("m", False, types="wide") == "m think=off"  # 한 단계엔 2단계가 없다
+
+
+def test_apply_steps_agree_keeps_pairs_both_steps_made(vocab, graph):
+    """agree(T-240): verify-all에서 1단계 관계와 2단계 연결이 같은 짝은 확인에서 떨어져도 남긴다."""
+    text = "몬스터파크는 하루 7회까지 클리어 가능. 레벨 105 이상만 입장."
+    step2 = [{"entity": "몬스터파크", "seconds": 1.0, "content": json.dumps({"tags": [
+        {"label": "기간당 한도", "confidence": 0.9, "evidence": "하루 7회까지", "subject": "몬스터파크"},
+        {"label": "최소 요구 조건", "confidence": 0.9, "evidence": "레벨 105 이상만", "subject": "몬스터파크"}]},
+        ensure_ascii=False)}]
+    no = '{"ok": false, "confidence": 0.1, "evidence": "", "subject": ""}'
+    row = {**_two_row(step2, ents=[{"name": "몬스터파크", "type": "게임시스템"}]), "tagPrompt": "v2",
+           "relationshipsRaw": [{"source": "몬스터파크", "target": "기간당 한도", "description": "하루"},
+                                {"source": "몬스터파크", "target": "단계적 해금", "description": "레벨"}],
+           "step1Tags": "verify-all",
+           "step1Verify": [{"entity": "몬스터파크", "label": "기간당 한도", "content": no},
+                           {"entity": "몬스터파크", "label": "단계적 해금", "content": no}],
+           "step2Verify": [{"entity": "몬스터파크", "label": "최소 요구 조건", "content": no}]}
+    _, rels, _ = ab.apply_steps(row, text, vocab, graph)
+    assert [r["target"] for r in rels if r.get("source") == "몬스터파크"] == []  # 확인 모두 탈락
+    _, rels, info = ab.apply_steps(row, text, vocab, graph, agree=True)
+    assert sorted(r["target"] for r in rels) == ["기간당 한도", "기간당 한도"]  # 1단계 관계 + 2단계 연결(같은 짝)
+    assert info["links"] == [["몬스터파크", "기간당 한도"]]
+    assert ab.step2_pairs(row, text, vocab, graph) == [("몬스터파크", "기간당 한도"), ("몬스터파크", "최소 요구 조건")]
+
+
+def test_run_two_wide_reuses_cached_step2_answers(vocab):
+    async def chat(text):
+        raise AssertionError("1단계를 다시 불렀어요")
+
+    asked = []
+
+    async def tag_chat(user):
+        asked.append(user)
+        return {"message": {"content": '{"tags": []}'}}
+
+    text = "몬스터파크\n무릉도장은 하루 1회 입장 가능."
+    prev = {"entitiesRaw": [{"name": "몬스터파크", "type": "게임시스템"}, {"name": "무릉도장", "type": "지역"}],
+            "relationshipsRaw": [], "content": "{}", "step1Seconds": 100.0}
+    cache = {"몬스터파크": {"entity": "몬스터파크", "content": '{"tags": []}', "seconds": 20.0}}
+    r = ab.run_two(chat, tag_chat, text, vocab, step1=prev, types="wide", step2_cache=cache)
+    assert len(asked) == 1 and "[개념] 무릉도장 (지역)" in asked[0]  # 넓힌 개념만 새로
+    assert [c["entity"] for c in r["step2"]] == ["몬스터파크", "무릉도장"] and r["step2"][0]["reused"] is True
+    assert r["step2Seconds"] >= 20.0
+
+
+def test_run_ab_wide_reuses_system_rows_and_verify_answers(tmp_path):
+    """--tag-types wide --reuse-step1: keep 줄은 system keep 줄의 1단계·게임시스템 2단계를 다시 쓰고 넓힌 개념만 묻는다.
+    verify-all은 같은 확인 판본으로 이미 한 짝을 다시 묻지 않는다."""
+    from tests.test_extract_worker import FakeOllama
+
+    fake = FakeOllama()
+    fake.extraction = {"entities": [{"name": "레벨", "type": "게임시스템"}, {"name": "메이플", "type": "지역"}],
+                       "relationships": [{"source": "레벨", "target": "확률형 강화", "description": "확률"}]}
+    fake.start()
+    try:
+        ab.run_ab(["m"], [False], 1, tmp_path, base=fake.url, steps=["two"], tag_prompt="v2")
+        ab.run_ab(["m"], [False], 1, tmp_path, base=fake.url, steps=["two"], tag_prompt="v2",
+                  step1_tags="verify-all", reuse_step1=True)
+        n = len(fake.chat_calls)
+        ab.run_ab(["m"], [False], 1, tmp_path, base=fake.url, steps=["two"], tag_prompt="v2", types="wide",
+                  reuse_step1=True)
+        new = fake.chat_calls[n:]
+        text0 = json.loads(ab.FIXTURE.read_text(encoding="utf-8"))["chunks"][0]["text"]
+        from app.extract import rule_mention
+        assert len(new) == 1 + int(rule_mention(text0, "메이플"))  # 데움 + (규칙처럼 쓰였으면) 메이플 2단계
+        n = len(fake.chat_calls)
+        ab.run_ab(["m"], [False], 1, tmp_path, base=fake.url, steps=["two"], tag_prompt="v2", types="wide",
+                  step1_tags="verify-all", reuse_step1=True)
+        rows = {r["combo"]: r for r in ab._load_rows(tmp_path / "rows.jsonl")}
+        w = rows["m think=off steps=two tag=v2 types=wide s1=verify-all vp=v2"]
+        assert w["tagTypes"] == "wide" and w["step1Verify"][0].get("reused") is True  # 레벨 → 확률형 강화는 이미 확인
+        verify_calls = [c for c in fake.chat_calls[n:] if c["messages"][0]["content"].startswith(TAG_VERIFY_MARK)]
+        assert len(verify_calls) == len([x for x in w["step1Verify"] + w["step2Verify"] if not x.get("reused")])
+    finally:
+        fake.stop()
+
+
+def test_main_rejects_unknown_tag_types_and_subject_match(tmp_path):
+    with pytest.raises(SystemExit):
+        ab.main(["--tag-types", "all", "--out", str(tmp_path)])
+    with pytest.raises(SystemExit):
+        ab.main(["--report-only", "--subject-match", "loose", "--out", str(tmp_path)])
+
+
+# --- 관문 분모: 규칙을 말하는 게임시스템 손 표시(T-242) ---
+
+def _rules(*entries):
+    return [{"system": s, "names": {ab._rule_key(n) for n in [s, *aliases]}, "tags": {ab._flat(t) for t in tags}}
+            for s, aliases, tags in entries]
+
+
+def test_rule_matches_by_name_or_alias_containment():
+    e = _rules(("메소마켓", ["메소 마켓"], ["기간당 한도"]))[0]
+    assert ab.rule_matches("메소마켓", e) and ab.rule_matches("메소 마켓 거래", e)
+    assert ab.rule_matches("마켓", e)  # 한쪽이 다른 쪽을 포함(표시 파일 matching 그대로)
+    assert not ab.rule_matches("메이플 옥션", e) and not ab.rule_matches("", e)
+
+
+def test_rule_metrics_counts_correct_and_pair_recall():
+    rules = _rules(("스타포스", ["스타포스 강화"], ["확률형 강화", "보유 자산 손실 위험"]),
+                   ("버닝 필드", [], ["한시적 배율 효과"]),
+                   ("파티", [], ["최소 요구 조건"]))
+    pairs = [("스타포스 강화", "확률형 강화"), ("버닝 필드", "기간당 한도")]
+    judged = {pairs[0]: True, pairs[1]: False}
+    m = ab.rule_metrics(pairs, judged, rules, ["스타포스 강화", "버닝 필드", "레벨"])
+    assert m["ruleSystems"] == 3 and m["ruleMatched"] == 2 and m["ruleCorrect"] == 1
+    assert m["rulePairs"] == 4 and m["rulePairHits"] == 1
+    assert m["ruleHits"] == [["스타포스", ["확률형강화"]]]
+
+
+def test_load_rule_systems_maps_tag_ids_and_merges_sets(tmp_path):
+    p = tmp_path / "r.json"
+    p.write_text(json.dumps({"fixture": [{"chunkId": "a", "system": "메소마켓", "aliases": ["메소 마켓"], "tags": ["periodic_cap"]}],
+                             "holdout": [{"chunkId": "b", "system": "룬", "aliases": [], "tags": ["cooldown"]}]},
+                            ensure_ascii=False), encoding="utf-8")
+    graph = {"tags": [{"id": "periodic_cap", "label": "기간당 한도"}, {"id": "cooldown", "label": "재사용 대기"}]}
+    r = ab.load_rule_systems(p, graph)
+    assert set(r) == {"a", "b"} and r["a"][0]["tags"] == {"기간당한도"} and r["a"][0]["names"] == {"메소마켓"}
+    assert ab.load_rule_systems(tmp_path / "없음.json") == {}
+
+
+def test_rule_systems_fixture_is_well_formed():
+    """손 표시 파일(T-242): 블라인드 표시라는 머리말, 청크는 고정본·홀드아웃에 있고 태그는 통제 어휘 id."""
+    data = json.loads(ab.RULE_SYSTEMS.read_text(encoding="utf-8"))
+    assert data["blind"] is True and "matching" in data and "criteria" in data
+    tag_ids = {t["id"] for t in json.loads((ab.SERVER_DIR.parent / "extension" / "data" / "common" / "tags.json")
+                                          .read_text(encoding="utf-8"))["tags"]}
+    for key, fx in (("fixture", ab.FIXTURE), ("holdout", ab.HOLDOUT_FIXTURE)):
+        chunks = {c["id"] for c in json.loads(fx.read_text(encoding="utf-8"))["chunks"]}
+        assert data[key] and all(x["chunkId"] in chunks and x["tags"] and set(x["tags"]) <= tag_ids for x in data[key])
+
+
+def test_gate_with_rule_denominator():
+    """--gate-denominator rule: 맞는 연결률·청크를 손 표시 기준으로. 문턱 70%·80%와 정밀도 조건은 같다."""
+    base = ab.summarize([_row(10, 3, correct_sys=3)] * 20)  # 뽑은 시스템 기준 30%
+    assert ab.gate_misses(base) == ["맞는 연결"]
+    rows = [_row(10, 3, correct_sys=3) for _ in range(20)]
+    rows = [{**r, "metrics": {**r["metrics"], "ruleSystems": 2, "ruleCorrect": 2 if i < 14 else 1}}
+            for i, r in enumerate(rows)]
+    s = ab.summarize(rows)
+    assert s["ruleSystems"] == 40 and s["ruleCorrect"] == 34 and s["ruleLinkRate"] == pytest.approx(0.85)
+    assert s["ruleChunks"] == 20 and s["ruleChunkRate"] == 1.0
+    assert ab.passes(s, "rule") and not ab.passes(s, "system")
+    # 정밀도는 분모와 상관없이 관문
+    bad = ab.summarize([{**r, "metrics": {**r["metrics"], "pairBad": 5}} for r in rows])
+    assert ab.gate_misses(bad, "rule") == ["정밀도"]
+    # 표시 시스템이 없는 청크는 규칙 청크 분모에서 빠진다
+    rows2 = [{**r, "metrics": {**r["metrics"], "ruleSystems": 0, "ruleCorrect": 0}} if i < 5 else r
+             for i, r in enumerate(rows)]
+    s2 = ab.summarize(rows2)
+    assert s2["ruleChunks"] == 15 and s2["ruleChunkRate"] == 1.0
+    with pytest.raises(ValueError):
+        ab.gate_misses(s, "없음")
+    assert ab.choose_default({"a": s, "b": base}, "rule") == "a" and ab.choose_default({"a": s, "b": base}) is None
+
+
+def test_combo_key_retype_suffix():
+    # T-245: retype 켬만 접미사, 끔은 이전 키 그대로
+    assert ab.combo_key("m", False, steps="two", tag_prompt="v3", step1_tags="verify-all", verify_prompt="v2",
+                        types="wide", retype=True) == "m think=off steps=two tag=v3 types=wide retype=on s1=verify-all vp=v2"
+    assert ab.combo_key("m", False, steps="two", tag_prompt="v2", types="wide") == "m think=off steps=two tag=v2 types=wide"
+
+
+def test_run_two_retype_asks_mistyped_concept_and_apply_steps_counts_it(vocab, graph):
+    """retype(T-245): 글에 있는 목록 밖 추상구조("파티")를 게임시스템으로 바꿔 2단계로 묻고, 표 계산도 같은 엔티티로 센다."""
+    async def chat(text):
+        raise AssertionError("1단계를 다시 불렀어요")
+
+    asked = []
+    ans = json.dumps({"tags": [{"label": "최소 요구 조건", "confidence": 0.9, "evidence": "레벨 10이상이 되면 파티 생성",
+                                "subject": "파티"}]}, ensure_ascii=False)
+
+    async def tag_chat(user):
+        asked.append(user)
+        return {"message": {"content": ans}}
+
+    text = "레벨 10이상이 되면 파티 생성 혹은 파티장 양도로 파티장이 되어 파티를 이끌 수 있습니다."
+    prev = {"entitiesRaw": [{"name": "파티", "type": "추상구조"}], "relationshipsRaw": [], "content": "{}",
+            "step1Seconds": 100.0}
+    off = ab.run_two(chat, tag_chat, text, vocab, step1=prev)
+    assert off["step2"] == [] and not asked and "retype" not in off
+    r = ab.run_two(chat, tag_chat, text, vocab, step1=prev, retype=True)
+    assert [c["entity"] for c in r["step2"]] == ["파티"] and r["retype"] is True
+    row = {**r, "steps": "two", "tagPrompt": "v2", "prompt": "v1"}
+    ents, rels, info = ab.apply_steps(row, text, vocab, graph)
+    m = ab.chunk_metrics(text, ents, rels, vocab)
+    assert m["gameSystems"] == 1 and m["linkedSystems"] == 1 and info["links"] == [["파티", "최소 요구 조건"]]
+    ents, rels, _ = ab.apply_steps({**row, "retype": False}, text, vocab, graph)
+    assert ab.chunk_metrics(text, ents, rels, vocab)["gameSystems"] == 0  # 끄면 1단계 유형 그대로(목록 밖이라 버림)
+
+
+class _NoSampler:
+    ps_max = rss_max = 0
+
+    def __init__(self, *a):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return None
+
+
+def test_run_ab_verify_prompt_change_reuses_both_steps(tmp_path, monkeypatch, vocab, graph):
+    """T-245: 확인 판본만 바꾸면 같은 2단계 판본·범위·retype의 다른 확인 줄에서 1·2단계 원본을 다시 쓰고 확인만 새로 부른다."""
+    text = "레벨 10이상이 되면 파티 생성 가능."
+    old = {"combo": "x", "model": "m", "think": False, "prompt": "v1", "steps": "two", "chunk": "c1", "tagPrompt": "v3",
+           "tagTypes": "wide", "retype": True, "step1Tags": "verify-all", "verifyPrompt": "v2",
+           "entitiesRaw": [{"name": "파티", "type": "추상구조"}], "relationshipsRaw": [], "content": "{}",
+           "step1Seconds": 10.0, "step2Seconds": 5.0, "seconds": 20.0, "verifySeconds": 5.0,
+           "step2": [{"entity": "파티", "content": json.dumps({"tags": [{"label": "최소 요구 조건", "confidence": 0.9,
+                      "evidence": "레벨 10이상이 되면 파티 생성", "subject": "파티"}]}, ensure_ascii=False)}],
+           "step1Verify": [], "step2Verify": [{"entity": "파티", "label": "최소 요구 조건", "content": '{"ok": false}'}]}
+    (tmp_path / "rows.jsonl").write_text(json.dumps(old, ensure_ascii=False) + "\n", encoding="utf-8")
+    fixture = tmp_path / "fx.json"
+    fixture.write_text(json.dumps({"chunks": [{"id": "c1", "text": text}]}, ensure_ascii=False), encoding="utf-8")
+    calls = {"tag": 0, "verify": 0}
+
+    def fake_chat(base, model, system, think):
+        assert base == "http://fake"  # 줄 변수가 base를 가리면 안 된다
+        async def chat(user):
+            if system.startswith("[태그 연결]"):
+                calls["tag"] += 1
+                return {"message": {"content": '{"tags": []}'}}
+            if "[태그 확인]" in system:
+                calls["verify"] += 1
+                return {"message": {"content": '{"evidence": "레벨 10이상이 되면 파티 생성", "subject": "파티", "ok": true, "confidence": 0.9}'}}
+            return {"message": {"content": '{"entities": [], "relationships": []}'}}
+        return chat
+
+    import app.extract_worker as worker
+    monkeypatch.setattr(worker, "make_ollama_chat", fake_chat)
+    monkeypatch.setattr(ab, "unload", lambda *a, **k: None)
+    monkeypatch.setattr(ab, "MemorySampler", _NoSampler)
+    ab.run_ab(["m"], [False], 1, tmp_path, base="http://fake", steps=["two"], tag_prompt="v3", reuse_step1=True, step1_tags="verify-all",
+              fixture=fixture, verify_prompt="v3", types="wide", retype=True)
+    rows = [json.loads(l) for l in (tmp_path / "rows.jsonl").read_text(encoding="utf-8").splitlines()]
+    new = rows[-1]
+    assert new["combo"] == "m think=off steps=two tag=v3 types=wide retype=on s1=verify-all vp=v3"
+    assert calls["tag"] == 0 and calls["verify"] == 1 and new["verifyPrompt"] == "v3"
+    assert new["step2"] == old["step2"] and [c["entity"] for c in new["step2Verify"]] == ["파티"]
+    assert new["seconds"] < 20.0 + 5.0  # 이전 확인 시간을 두 번 세지 않음

@@ -185,7 +185,8 @@ def test_mismatch_returns_503_with_reason_and_does_not_open(seeded_dir, monkeypa
 
 
 def test_matching_meta_returns_200(seeded_dir):
-    with TestClient(_app(make_settings(seeded_dir))) as client:
+    # 인덱스 판본 확인만 본다. 점수 임베딩은 노드·모델이 없는 CI에서도 도는 index로(기본 e5는 test_e5.py, T-241)
+    with TestClient(_app(make_settings(seeded_dir, RESCORE_EMBEDDER="index"))) as client:
         res = client.post("/v1/analogy", json={"sentence": SENTENCE}, headers=TOKEN)
     assert res.status_code == 200, res.text
 

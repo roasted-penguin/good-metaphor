@@ -36,6 +36,27 @@ def _opt_str(value: Any) -> str | None:
     return (value.strip() or None) if isinstance(value, str) else None
 
 
+def rank_embedder_id(s: Settings, index_emb: dict[str, Any]) -> str:
+    """debug.embedderId: 후보 순위를 정한 임베더. score + e5면 확장과 같은 e5(WASM), 아니면 인덱스 임베딩(T-241)."""
+    if s.rank_mode == "score" and s.rescore_embedder == "e5":
+        from .e5 import E5_EMBEDDER_ID
+
+        return f"wasm:{E5_EMBEDDER_ID}"
+    return f"{index_emb['provider']}:{index_emb['model']}"
+
+
+def rank_status(s: Settings) -> dict[str, Any]:
+    """/health의 rank: 후보 순위 방식과 점수 임베딩 준비 여부(T-241). e5는 파일·node만 보고 프로세스는 띄우지 않는다."""
+    out: dict[str, Any] = {"mode": s.rank_mode, "embedder": s.rescore_embedder, "pool": s.rescore_pool,
+                           "ready": True, "reason": None}
+    if s.rank_mode == "score" and s.rescore_embedder == "e5":
+        from .e5 import missing_reason
+
+        reason = missing_reason(s.e5_model_dir, node=s.e5_node)
+        out.update(ready=reason is None, reason=reason)
+    return out
+
+
 def create_app(deps: dict[str, Any] | None = None) -> FastAPI:
     deps = dict(deps or {})
     settings = deps.get("settings") or Settings.from_env()
@@ -163,7 +184,8 @@ def create_app(deps: dict[str, Any] | None = None) -> FastAPI:
         emb = embedding_identity(s)
         app.state.pipeline = AnalogyPipeline(graph, keyword_llm, analogy_llm, retriever, s.analogy_model,
                                              blocklist=app.state.blocklist,
-                                             embedder_id=f"{emb['provider']}:{emb['model']}")
+                                             embedder_id=rank_embedder_id(s, emb),
+                                             query_mode=s.query_mode, rank_mode=s.rank_mode)
         return app.state.pipeline
 
     @app.exception_handler(Exception)
@@ -182,7 +204,8 @@ def create_app(deps: dict[str, Any] | None = None) -> FastAPI:
         extract = {"enabled": bool(app.state.settings.extract_ollama_url),
                    "running": bool(app.state.extract_running)}
         return {"ok": True, "version": __version__, "blocklist": {"loaded": n > 0, "approved": n},
-                "index": {"ready": ready, "reason": reason}, "extract": extract}
+                "index": {"ready": ready, "reason": reason}, "extract": extract,
+                "rank": rank_status(app.state.settings)}
 
     @app.post("/v1/analogy")
     async def analogy(request: Request) -> JSONResponse:

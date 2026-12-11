@@ -11,7 +11,10 @@ import json
 import logging
 import re
 from dataclasses import dataclass, field
-from typing import Any, Protocol
+from typing import Any, Awaitable, Callable, Protocol
+
+from . import rescore
+from .e5 import text_hash
 
 log = logging.getLogger(__name__)
 
@@ -39,9 +42,11 @@ class RetrieverUnavailable(Exception):
     reason은 사용자에게 그대로 보여 줄 한국어 안내(무엇을 해야 하는지)다. 내부 오류처럼 보여 줄 게 없으면 None.
     """
 
-    def __init__(self, message: str, reason: str | None = None) -> None:
+    def __init__(self, message: str, reason: str | None = None, user_message: str | None = None) -> None:
         super().__init__(message)
         self.reason = reason
+        # 응답에 보일 짧은 문구. 없으면 파이프라인의 "검색 인덱스가 아직 준비되지 않았어요."
+        self.user_message = user_message
 
 
 class RetrieverError(Exception):
@@ -110,33 +115,95 @@ def _norm(s: str) -> str:
     return re.sub(r"\s+", "", s).lower()
 
 
-def context_to_candidates(context: str, graph: dict[str, Any], hl: list[str], top_k: int = 3) -> list[Candidate]:
-    """맥락 속 개체를 공통 그래프 노드(id 또는 라벨로 찾음)로 바꿔 상위 top_k개.
-
-    LightRAG 맥락에는 노드별 점수가 없어서 순위로 점수를 매긴다(1위 1.0, 아래로 0.1씩).
-    direct(직접 유사도)는 알 수 없어 0으로 둔다. hl 태그가 노드 태그에 있으면 그것을 맞은 태그로 본다.
-    """
+def context_nodes(context: str, graph: dict[str, Any]) -> list[dict[str, Any]]:
+    """맥락 속 개체를 공통 그래프 노드(id 또는 라벨로 찾음)로 바꾼다. 맥락 순서, 중복 없음. 그래프에 없는 개체는 버린다."""
     lookup: dict[str, dict[str, Any]] = {}
     for n in graph.get("nodes", []):
         lookup.setdefault(_norm(n["id"]), n)
         lookup.setdefault(_norm(n["label"]), n)
-    hl_set = set(hl)
-    tag_label = {t["id"]: t.get("label") for t in graph.get("tags", [])}
-
-    out: list[Candidate] = []
+    out: list[dict[str, Any]] = []
     seen: set[str] = set()
     for name in parse_context_entities(context):
         node = lookup.get(_norm(name))
-        if not node or node["id"] in seen:
-            continue
-        seen.add(node["id"])
-        rank = len(out)
+        if node and node["id"] not in seen:
+            seen.add(node["id"])
+            out.append(node)
+    return out
+
+
+def context_to_candidates(context: str, graph: dict[str, Any], hl: list[str], top_k: int = 3) -> list[Candidate]:
+    """맥락 속 개체를 공통 그래프 노드로 바꿔 상위 top_k개(RANK_MODE=context).
+
+    LightRAG 맥락에는 노드별 점수가 없어서 순위로 점수를 매긴다(1위 1.0, 아래로 0.1씩).
+    direct(직접 유사도)는 알 수 없어 0으로 둔다. hl 태그가 노드 태그에 있으면 그것을 맞은 태그로 본다.
+    """
+    hl_set = set(hl)
+    tag_label = {t["id"]: t.get("label") for t in graph.get("tags", [])}
+    out: list[Candidate] = []
+    for rank, node in enumerate(context_nodes(context, graph)[:top_k]):
         tag_id = next((t for t in node.get("tags", []) if tag_label.get(t) in hl_set), None)
         out.append(build_candidate(node, graph, tag_id=tag_id, score=max(0.0, 1.0 - 0.1 * rank),
                                    direct=0.0, tag_sim=1.0 if tag_id else 0.0))
-        if len(out) >= top_k:
-            break
     return out
+
+
+EmbedFn = Callable[[list[str]], Awaitable[Any]]
+
+
+class Rescorer:
+    """RANK_MODE=score(T-183): 문장 벡터로 브라우저와 같은 점수식(app/rescore.py)을 매겨 후보를 고른다.
+
+    그래프 벡터(태그·노드 글, embedItems와 같은 글)는 첫 검색 때 한 번 한 글씩 임베딩해 메모리에 둔다.
+    질의도 한 문장씩이다(ADR 0011: 묶음에 따라 벡터가 달라지지 않게). bge-m3는 query/passage 접두어가 없다.
+    e5(T-241)는 확장과 같은 접두어를 붙이고, precomputed(sha1(접두어 없는 글) → 벡터)에 있는 그래프 글은 임베딩하지 않는다.
+    """
+
+    def __init__(self, graph: dict[str, Any], retrieval: dict[str, Any], embed: EmbedFn, *,
+                 query_prefix: str = "", passage_prefix: str = "",
+                 precomputed: dict[str, list[float]] | None = None, closer: Callable[[], Awaitable[None]] | None = None
+                 ) -> None:
+        self._graph = graph
+        self._retrieval = rescore.retrieval_for(retrieval, graph)
+        self._embed = embed
+        self._query_prefix = query_prefix
+        self._passage_prefix = passage_prefix
+        self._precomputed = precomputed or {}
+        self._closer = closer
+        self._vecs: dict[str, list[float]] | None = None
+        self._lock: asyncio.Lock | None = None
+        self.embedded_graph_texts = 0  # 미리 계산 벡터에 없어 임베딩한 그래프 글 수(확인용)
+
+    async def _one(self, text: str) -> list[float]:
+        out = await self._embed([text])
+        return [float(x) for x in out[0]]
+
+    async def _graph_vecs(self) -> dict[str, list[float]]:
+        if self._vecs is not None:
+            return self._vecs
+        if self._lock is None:
+            self._lock = asyncio.Lock()
+        async with self._lock:
+            if self._vecs is None:
+                vecs = {}
+                for key, text in rescore.embed_items(self._graph, self._retrieval):
+                    pre = self._precomputed.get(text_hash(text)) if self._precomputed else None
+                    if pre is None:
+                        pre = await self._one(self._passage_prefix + text)
+                        self.embedded_graph_texts += 1
+                    vecs[key] = pre
+                self._vecs = vecs
+        return self._vecs
+
+    async def rank(self, sentence: str, pool: list[str] | None, top_k: int = 3) -> list[Candidate]:
+        vecs = await self._graph_vecs()
+        q = await self._one(self._query_prefix + sentence)
+        scored = rescore.score_nodes(q, self._graph, vecs, self._retrieval, alias_text=sentence, pool=pool, top_k=top_k)
+        return [build_candidate(c["node"], self._graph, tag_id=c["tagId"], score=c["score"], direct=c["direct"],
+                                tag_sim=c["tagSim"]) for c in scored]
+
+    async def close(self) -> None:
+        if self._closer is not None:
+            await self._closer()
 
 
 class LightRAGRetriever:
@@ -145,11 +212,19 @@ class LightRAGRetriever:
     rag가 None이면 인덱스가 아직 없는 것(T-403 전)이라 RetrieverUnavailable을 던진다.
     """
 
-    def __init__(self, rag: Any, graph: dict[str, Any]) -> None:
+    def __init__(self, rag: Any, graph: dict[str, Any], rescorer: Rescorer | None = None,
+                 pool: str = "lightrag", pool_k: int = 80) -> None:
         self._rag = rag
         self._graph = graph
+        # rescorer가 있으면 RANK_MODE=score: LightRAG에서 넓게(pool_k) 받아 점수로 다시 매긴다(T-183)
+        self._rescorer = rescorer
+        self._pool = pool
+        self._pool_k = pool_k
 
     async def candidates(self, sentence: str, hl: list[str], ll: list[str], top_k: int = 3) -> list[Candidate]:
+        if self._rescorer is not None and self._pool == "graph":
+            # 비교용: LightRAG 없이 공통 그래프 전체를 점수로(브라우저와 같은 방식, 임베더만 bge-m3)
+            return await self._rescore(sentence, None, top_k)
         if self._rag is None:
             raise RetrieverUnavailable("LightRAG 인덱스가 없어요.")
         # 무거운 패키지라 실제로 물을 때만 불러온다(앱 생성·import 때는 안 부른다)
@@ -161,13 +236,47 @@ class LightRAGRetriever:
             # 그러면 클라우드 밖 LLM·통제 어휘 밖 키워드가 끼어들 수 있어(규칙 8·9) 문장 자체를 ll로 넘긴다
             ll = [sentence]
         # 리랭커 모델을 두지 않는다(켜 두면 매 검색마다 "모델 없음" 경고가 남는다)
+        wide = {} if self._rescorer is None else {
+            # 점수로 다시 매길 후보를 넓게 받는다. 개체 블록이 토큰 예산에 잘리지 않게 예산도 넉넉히
+            "top_k": self._pool_k, "max_entity_tokens": 40000, "max_relation_tokens": 40000, "max_total_tokens": 120000}
         param = QueryParam(mode="hybrid", hl_keywords=hl, ll_keywords=ll, only_need_context=True,
-                           enable_rerank=False)
+                           enable_rerank=False, **wide)
         try:
             context = await self._rag.aquery(sentence, param=param)
         except Exception as e:  # LightRAG 내부 오류는 종류가 많아 한 가지로 감싼다
             raise RetrieverError(f"LightRAG 검색 실패: {type(e).__name__}") from e
-        return context_to_candidates(context if isinstance(context, str) else "", self._graph, hl, top_k)
+        context = context if isinstance(context, str) else ""
+        if self._rescorer is None:
+            return context_to_candidates(context, self._graph, hl, top_k)
+        return await self._rescore(sentence, [n["id"] for n in context_nodes(context, self._graph)], top_k)
+
+    async def _rescore(self, sentence: str, pool: list[str] | None, top_k: int) -> list[Candidate]:
+        try:
+            return await self._rescorer.rank(sentence, pool, top_k)
+        except Exception as e:  # 임베딩 서버(Ollama) 연결·응답 오류
+            raise RetrieverError(f"점수 순위 임베딩 실패: {type(e).__name__}") from e
+
+
+def make_rescorer(s: Any, graph: dict[str, Any], index_embed: Callable[[], EmbedFn]) -> Rescorer:
+    """설정(RESCORE_EMBEDDER)에 맞는 Rescorer.
+
+    index: 인덱스와 같은 임베딩 함수(bge-m3, T-183). e5(기본): 확장과 같은 e5-base q8 WASM 보조 프로세스 + 미리 계산 그래프 벡터(T-241).
+    e5 준비(node·모델·node_modules)가 안 됐으면 RetrieverUnavailable(503, 이유에 할 일). index로 몰래 바꾸지 않는다.
+    """
+    retrieval = rescore.load_retrieval(s.admin_config_path)
+    if getattr(s, "rescore_embedder", "index") != "e5":
+        return Rescorer(graph, retrieval, index_embed())
+    from . import e5
+
+    reason = e5.missing_reason(s.e5_model_dir, node=s.e5_node)
+    if reason:
+        log.error("e5 점수 순위를 쓸 수 없어요: %s", reason)
+        raise RetrieverUnavailable(f"e5 준비 안 됨: {reason}", reason=reason,
+                                   user_message="검색 모델이 아직 준비되지 않았어요.")
+    embedder_id, qp, pp = e5.e5_prefixes(s.admin_config_path)
+    pre = e5.load_precomputed(s.vectors_path, embedder_id, pp)
+    side = e5.E5Sidecar(s.e5_model_dir, node=s.e5_node)
+    return Rescorer(graph, retrieval, side.embed, query_prefix=qp, passage_prefix=pp, precomputed=pre, closer=side.close)
 
 
 class LazyLightRAGRetriever:
@@ -206,13 +315,20 @@ class LazyLightRAGRetriever:
                 log.warning("검색 인덱스 준비 안 됨(%s/%s): %s", self._settings.lightrag_working_dir,
                             self._settings.workspace, reason)
                 raise RetrieverUnavailable(f"인덱스 준비 안 됨: {reason}", reason=reason)
+            s = self._settings
+            rescorer = None
+            if getattr(s, "rank_mode", "context") == "score":
+                # 가중치·감점·별칭은 확장 admin.json. e5 준비가 안 됐으면 여기서 503(LightRAG를 열기 전에)
+                rescorer = make_rescorer(s, self._graph, lambda: rag_mod.make_embedding_func(s))
             try:
                 rag = await rag_mod.open_rag(self._settings)
             except Exception as e:  # 저장소 파일 손상·권한 등
                 log.error("LightRAG를 열지 못함: %s: %s", type(e).__name__, e)
                 raise RetrieverUnavailable(f"LightRAG를 열지 못했어요: {type(e).__name__}") from e
             self._rag = rag
-            self._inner = LightRAGRetriever(rag=rag, graph=self._graph)
+            self._inner = LightRAGRetriever(rag=rag, graph=self._graph, rescorer=rescorer,
+                                            pool=getattr(s, "rescore_pool", "lightrag"),
+                                            pool_k=getattr(s, "rescore_pool_k", 80))
             log.info("LightRAG 인덱스를 열었어요: %s", rag_mod.workspace_dir(self._settings))
             return self._inner
 
@@ -222,6 +338,8 @@ class LazyLightRAGRetriever:
 
     async def close(self) -> None:
         """앱 종료 때 저장소를 닫는다. 열지 않았으면 아무것도 하지 않는다."""
-        rag, self._rag, self._inner = self._rag, None, None
+        rag, inner, self._rag, self._inner = self._rag, self._inner, None, None
+        if inner is not None and inner._rescorer is not None:
+            await inner._rescorer.close()  # e5 보조 프로세스
         if rag is not None:
             await rag.finalize_storages()

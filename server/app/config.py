@@ -40,14 +40,43 @@ EXTRACT_FALLBACKS = ("none", "cloud")
 EXTRACT_STEPS = ("one", "two")
 DEFAULT_EXTRACT_STEPS = "two"
 # 2단계 태그 연결 프롬프트 판본(T-236). app.extract.TAG_PROMPT_VARIANTS·DEFAULT_TAG_PROMPT와 같아야 한다(테스트가 확인)
-EXTRACT_TAG_PROMPTS = ("v1", "v2")
+EXTRACT_TAG_PROMPTS = ("v1", "v2", "v3")  # v3(T-245)는 스위치로만
 DEFAULT_EXTRACT_TAG_PROMPT = "v2"
 # 1단계 태그 관계 처리(T-238). app.extract.STEP1_TAG_MODES·DEFAULT_STEP1_TAGS와 같아야 한다(테스트가 확인)
 EXTRACT_STEP1_TAG_MODES = ("keep", "verify", "drop", "verify-all")
 DEFAULT_EXTRACT_STEP1_TAGS = "verify-all"
 # 확인 호출 프롬프트 판본(T-238). app.extract.TAG_VERIFY_VARIANTS·DEFAULT_TAG_VERIFY와 같아야 한다(테스트가 확인)
-EXTRACT_VERIFY_PROMPTS = ("v1", "v2")
+EXTRACT_VERIFY_PROMPTS = ("v1", "v2", "v3")
 DEFAULT_EXTRACT_VERIFY_PROMPT = "v2"
+# 재현율 선택지(T-240). app.extract.TAG_LINK_TYPE_MODES·SUBJECT_MATCH_MODES와 같아야 한다(테스트가 확인)
+EXTRACT_TAG_TYPES = ("system", "wide")
+DEFAULT_EXTRACT_TAG_TYPES = "system"
+EXTRACT_SUBJECT_MATCHES = ("contain", "strict")
+DEFAULT_EXTRACT_SUBJECT_MATCH = "contain"
+DEFAULT_EXTRACT_VERIFY_AGREE = True  # app.extract.DEFAULT_VERIFY_AGREE와 같아야 한다
+# 서버 순위(T-183). context = LightRAG 맥락 순서(T-142까지), score = 브라우저와 같은 점수식으로 다시 매김(app/rescore.py).
+# 2026-12-09 측정(맥 Ollama bge-m3)에서 score가 평가셋 13 → 26/44, 홀드아웃 11 → 19/39라 기본은 score(되돌리려면 context)
+RANK_MODES = ("context", "score")
+DEFAULT_RANK_MODE = "score"
+# 검색 질의. keywords = Gemini 키워드(hl·ll), sentence = 문장 자체(키워드 LLM을 부르지 않음).
+# score 순위에서는 둘의 결과가 같아(LightRAG 후보 모음에 1위가 늘 들어 있음) 호출이 하나 적은 sentence가 기본
+QUERY_MODES = ("keywords", "sentence")
+DEFAULT_QUERY_MODE = "sentence"
+# score 모드의 후보 모음. lightrag = LightRAG 맥락의 노드만, graph = 공통 그래프 전체(LightRAG에 묻지 않음).
+# 2026-12-12 판정(T-241): graph가 기본. 1위가 같고(LightRAG 모음 안에 늘 있음) 호버가 맥 Ollama(bge-m3 질의)를 부르지 않는다(규칙 8)
+RESCORE_POOLS = ("lightrag", "graph")
+DEFAULT_RESCORE_POOL = "graph"
+# score 모드에서 LightRAG에 넓게 달라고 할 개체 수(QueryParam.top_k, 기본 40)
+DEFAULT_RESCORE_POOL_K = 80
+# 점수식 가중치·감점·별칭 가산은 확장 admin.json의 retrieval을 그대로 읽는다(브라우저와 같은 값)
+DEFAULT_ADMIN_CONFIG_PATH = REPO_ROOT / "extension" / "config" / "admin.json"
+# score 모드의 임베딩(T-241). index = 인덱스와 같은 임베딩(EMBEDDING_*, bge-m3), e5 = 확장과 같은 e5-base q8을
+# Node 보조 프로세스(server/e5/embed.mjs, onnxruntime-web WASM)로 돌려 브라우저와 같은 벡터를 쓴다.
+# 2026-12-12 판정(T-241): e5가 기본(평가셋 26 → 41/44, 홀드아웃 19 → 27/39, 회귀 6은 ADR 0006). 되돌리려면 index
+RESCORE_EMBEDDERS = ("index", "e5")
+DEFAULT_RESCORE_EMBEDDER = "e5"
+# e5 모델 폴더(tokenizer.json·tokenizer_config.json·onnx/model_quantized.onnx). 로컬 기본값은 평가 도구(transformers.js)가 받아 둔 곳
+DEFAULT_E5_MODEL_DIR = REPO_ROOT / "node_modules" / "@huggingface" / "transformers" / ".cache" / "Xenova" / "multilingual-e5-base"
 
 
 def _parse_origins(raw: str | None) -> tuple[str, ...]:
@@ -174,8 +203,26 @@ class Settings:
     extract_step1_tags: str = DEFAULT_EXTRACT_STEP1_TAGS
     # v1 | v2(T-238). verify·verify-all의 확인 호출 프롬프트
     extract_verify_prompt: str = DEFAULT_EXTRACT_VERIFY_PROMPT
+    # system | wide(T-240). 2단계로 물을 개념 범위(wide = 규칙처럼 쓰인 아이템·지역·재화도)
+    extract_tag_types: str = DEFAULT_EXTRACT_TAG_TYPES
+    # contain | strict(T-240). 2단계 답·확인 답의 subject 맞추기
+    extract_subject_match: str = DEFAULT_EXTRACT_SUBJECT_MATCH
+    # verify-all에서 1단계 관계와 2단계 연결이 같은 짝은 확인 호출 없이 남김(T-240, 기본 켬)
+    extract_verify_agree: bool = DEFAULT_EXTRACT_VERIFY_AGREE
     # 워커가 도는 워크스페이스들. 비우면 (workspace,)
     extract_workspaces: tuple[str, ...] = ()
+    # 서버 순위(T-183)
+    rank_mode: str = DEFAULT_RANK_MODE
+    query_mode: str = DEFAULT_QUERY_MODE
+    rescore_pool: str = DEFAULT_RESCORE_POOL
+    rescore_pool_k: int = DEFAULT_RESCORE_POOL_K
+    admin_config_path: str = str(DEFAULT_ADMIN_CONFIG_PATH)
+    # score 모드 임베딩(T-241)
+    rescore_embedder: str = DEFAULT_RESCORE_EMBEDDER
+    e5_model_dir: str = str(DEFAULT_E5_MODEL_DIR)
+    e5_node: str = "node"
+    # 비우면 공통 그래프 폴더 옆 vectors/<그래프 파일 이름>(확장 미리 계산 벡터, ADR 0015)
+    vectors_path: str | None = None
 
     def __post_init__(self) -> None:
         # 워크스페이스 이름은 --reset이 지우는 폴더 이름이 된다. 설정을 읽을 때 바로 막는다(T-140)
@@ -187,11 +234,26 @@ class Settings:
         if self.extract_steps not in EXTRACT_STEPS:
             raise ValueError(f"EXTRACT_STEPS는 one 또는 two만 돼요: {self.extract_steps!r}")
         if self.extract_tag_prompt not in EXTRACT_TAG_PROMPTS:
-            raise ValueError(f"EXTRACT_TAG_PROMPT는 v1 또는 v2만 돼요: {self.extract_tag_prompt!r}")
+            raise ValueError(f"EXTRACT_TAG_PROMPT는 v1·v2·v3만 돼요: {self.extract_tag_prompt!r}")
         if self.extract_step1_tags not in EXTRACT_STEP1_TAG_MODES:
             raise ValueError(f"EXTRACT_STEP1_TAGS는 keep·verify·drop·verify-all만 돼요: {self.extract_step1_tags!r}")
         if self.extract_verify_prompt not in EXTRACT_VERIFY_PROMPTS:
-            raise ValueError(f"EXTRACT_VERIFY_PROMPT는 v1 또는 v2만 돼요: {self.extract_verify_prompt!r}")
+            raise ValueError(f"EXTRACT_VERIFY_PROMPT는 v1·v2·v3만 돼요: {self.extract_verify_prompt!r}")
+        if self.extract_tag_types not in EXTRACT_TAG_TYPES:
+            raise ValueError(f"EXTRACT_TAG_TYPES는 system 또는 wide만 돼요: {self.extract_tag_types!r}")
+        if self.extract_subject_match not in EXTRACT_SUBJECT_MATCHES:
+            raise ValueError(f"EXTRACT_SUBJECT_MATCH는 contain 또는 strict만 돼요: {self.extract_subject_match!r}")
+        if self.rank_mode not in RANK_MODES:
+            raise ValueError(f"RANK_MODE는 context 또는 score만 돼요: {self.rank_mode!r}")
+        if self.query_mode not in QUERY_MODES:
+            raise ValueError(f"QUERY_MODE는 keywords 또는 sentence만 돼요: {self.query_mode!r}")
+        if self.rescore_pool not in RESCORE_POOLS:
+            raise ValueError(f"RESCORE_POOL은 lightrag 또는 graph만 돼요: {self.rescore_pool!r}")
+        if self.rescore_embedder not in RESCORE_EMBEDDERS:
+            raise ValueError(f"RESCORE_EMBEDDER는 index 또는 e5만 돼요: {self.rescore_embedder!r}")
+        if not self.vectors_path:
+            p = Path(self.common_graph_path)
+            object.__setattr__(self, "vectors_path", str(p.parent.parent / "vectors" / p.name))
         if not self.extract_workspaces:
             object.__setattr__(self, "extract_workspaces", (self.workspace,))
         for ws in self.extract_workspaces:
@@ -242,5 +304,18 @@ class Settings:
             extract_tag_prompt=(env.get("EXTRACT_TAG_PROMPT") or DEFAULT_EXTRACT_TAG_PROMPT).strip().lower(),
             extract_step1_tags=(env.get("EXTRACT_STEP1_TAGS") or DEFAULT_EXTRACT_STEP1_TAGS).strip().lower(),
             extract_verify_prompt=(env.get("EXTRACT_VERIFY_PROMPT") or DEFAULT_EXTRACT_VERIFY_PROMPT).strip().lower(),
+            extract_tag_types=(env.get("EXTRACT_TAG_TYPES") or DEFAULT_EXTRACT_TAG_TYPES).strip().lower(),
+            extract_subject_match=(env.get("EXTRACT_SUBJECT_MATCH") or DEFAULT_EXTRACT_SUBJECT_MATCH).strip().lower(),
+            extract_verify_agree=(_parse_bool(env.get("EXTRACT_VERIFY_AGREE")) if (env.get("EXTRACT_VERIFY_AGREE") or "").strip()
+                                  else DEFAULT_EXTRACT_VERIFY_AGREE),
             extract_workspaces=_parse_origins(env.get("EXTRACT_WORKSPACES")),
+            rank_mode=(env.get("RANK_MODE") or DEFAULT_RANK_MODE).strip().lower(),
+            query_mode=(env.get("QUERY_MODE") or DEFAULT_QUERY_MODE).strip().lower(),
+            rescore_pool=(env.get("RESCORE_POOL") or DEFAULT_RESCORE_POOL).strip().lower(),
+            rescore_pool_k=int(env.get("RESCORE_POOL_K") or DEFAULT_RESCORE_POOL_K),
+            admin_config_path=env.get("ADMIN_CONFIG_PATH") or str(DEFAULT_ADMIN_CONFIG_PATH),
+            rescore_embedder=(env.get("RESCORE_EMBEDDER") or DEFAULT_RESCORE_EMBEDDER).strip().lower(),
+            e5_model_dir=env.get("E5_MODEL_DIR") or str(DEFAULT_E5_MODEL_DIR),
+            e5_node=env.get("E5_NODE") or "node",
+            vectors_path=env.get("VECTORS_PATH") or None,
         )

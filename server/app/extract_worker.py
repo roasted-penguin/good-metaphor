@@ -48,7 +48,9 @@ import httpx
 from app import seedmeta
 from app.config import DEFAULT_EXTRACT_STEPS, EXTRACT_STEPS, Settings
 from app.extract import (
-    DEFAULT_PROMPT, DEFAULT_STEP1_TAGS, DEFAULT_TAG_PROMPT, DEFAULT_TAG_VERIFY, STEP1_TAG_MODES, TAG_LINK_THRESHOLD, build_extraction_config,
+    DEFAULT_PROMPT, DEFAULT_STEP1_TAGS, DEFAULT_SUBJECT_MATCH, DEFAULT_TAG_LINK_TYPES, DEFAULT_TAG_PROMPT, DEFAULT_TAG_VERIFY,
+    DEFAULT_VERIFY_AGREE,
+    STEP1_TAG_MODES, SUBJECT_MATCH_MODES, TAG_LINK_THRESHOLD, TAG_LINK_TYPE_MODES, build_extraction_config,
     concept_names, drop_step1_tag_relations, filter_example_copies, filter_extraction, merge_tag_links, parse_tag_links,
     parse_tag_verify, select_tag_links, step1_tag_relations, tag_link_additions, tag_link_system_prompt, tag_link_targets,
     tag_link_user, tag_verified, tag_verify_system_prompt, tag_verify_user,
@@ -610,7 +612,9 @@ def make_ollama_chat(ollama_url: str, model: str, system: str, think: bool = Fal
 def make_ollama_extractor(ollama_url: str, model: str, graph: Mapping[str, Any], think: bool = False,
                           timeout: float = EXTRACT_TIMEOUT_S, steps: str = DEFAULT_EXTRACT_STEPS,
                           threshold: float = TAG_LINK_THRESHOLD, tag_prompt: str = DEFAULT_TAG_PROMPT,
-                          step1_tags: str = DEFAULT_STEP1_TAGS, verify_prompt: str = DEFAULT_TAG_VERIFY) -> Extractor:
+                          step1_tags: str = DEFAULT_STEP1_TAGS, verify_prompt: str = DEFAULT_TAG_VERIFY,
+                          tag_types: str = DEFAULT_TAG_LINK_TYPES, subject_match: str = DEFAULT_SUBJECT_MATCH,
+                          agree: bool = DEFAULT_VERIFY_AGREE) -> Extractor:
     """맥 Ollama `/api/chat`(JSON 모드, 스트리밍 끔)으로 청크 하나를 추출하는 함수.
 
     steps="two"(기본, T-233): 1단계 추출 → 예시 베낌 거름(filter_example_copies) → 게임시스템 개념마다
@@ -622,11 +626,18 @@ def make_ollama_extractor(ollama_url: str, model: str, graph: Mapping[str, Any],
     step1_tags(T-238, 2단계일 때만): keep = 1단계가 만든 게임 개념 → 추상구조 관계 그대로, verify = 관계마다 확인 호출
     (tag_verify_system_prompt)로 ok·확신·근거 구절·subject가 맞는 것만 남김(확인 응답이 JSON이 아니면 버림),
     drop = 1단계 태그 관계를 모두 버리고 2단계 연결만, verify-all(기본) = verify + 2단계가 고른 연결도 같은 확인.
-    verify_prompt는 확인 호출 프롬프트 판본(tag_verify_system_prompt, 기본 v2)."""
+    verify_prompt는 확인 호출 프롬프트 판본(tag_verify_system_prompt).
+    T-240: tag_types는 2단계로 물을 개념 범위(tag_link_targets, wide = 규칙처럼 쓰인 아이템·지역·재화도), subject_match는
+    2단계 답·확인 답의 subject 맞추기(subject_matches), agree는 verify-all에서 1단계 관계와 2단계 연결이 같은 짝(두 호출이
+    따로 같은 연결을 냄)을 확인 호출 없이 남긴다. 같은 짝은 한 청크에서 한 번만 확인한다."""
     if steps not in EXTRACT_STEPS:
         raise ValueError(f"steps는 {', '.join(EXTRACT_STEPS)} 중 하나여야 해요: {steps!r}")
     if step1_tags not in STEP1_TAG_MODES:
         raise ValueError(f"step1_tags는 {', '.join(STEP1_TAG_MODES)} 중 하나여야 해요: {step1_tags!r}")
+    if tag_types not in TAG_LINK_TYPE_MODES:
+        raise ValueError(f"tag_types는 {', '.join(TAG_LINK_TYPE_MODES)} 중 하나여야 해요: {tag_types!r}")
+    if subject_match not in SUBJECT_MATCH_MODES:
+        raise ValueError(f"subject_match는 {', '.join(SUBJECT_MATCH_MODES)} 중 하나여야 해요: {subject_match!r}")
     chat = make_ollama_chat(ollama_url, model, extraction_system_prompt(graph), think, timeout)
     if steps == "one":
         async def extract_one(text: str) -> tuple[list[Any], list[Any]]:
@@ -640,26 +651,18 @@ def make_ollama_extractor(ollama_url: str, model: str, graph: Mapping[str, Any],
                    if step1_tags in ("verify", "verify-all") else None)
     vocabulary = build_extraction_config(graph)["vocabulary"]
 
-    async def confirmed(text: str, name: str, label: str) -> bool:
-        """(개념, 라벨) 확인 호출 한 번(T-238). 응답이 JSON이 아니면 확인 못 한 것으로 버린다."""
-        reply = await verify_chat(tag_verify_user(text, name, label, graph))
-        try:
-            ans = parse_tag_verify(reply["message"]["content"])
-        except ValueError:
-            log.info("추출: '%s' → '%s' 확인 응답이 JSON이 아니라 버려요.", name, label)
-            return False
-        return tag_verified(ans, text, concept_names(name, graph), threshold) is None
-
-    async def check_step1(text: str, rels: list[Any], ents: list[Any]) -> list[Any]:
-        """1단계 태그 관계 처리(T-238). verify면 짝마다 확인 호출, 통과한 짝만 남긴 관계 목록."""
-        if step1_tags == "keep":
-            return rels
-        keep: list[tuple[str, str]] = []
-        if verify_chat is not None:
-            for name, label in step1_tag_relations(ents, rels, vocabulary):
-                if await confirmed(text, name, label):
-                    keep.append((name, label))
-        return drop_step1_tag_relations(rels, vocabulary, keep)
+    async def confirmed(text: str, name: str, label: str, seen: dict[tuple[str, str], bool]) -> bool:
+        """(개념, 라벨) 확인 호출 한 번(T-238). 응답이 JSON이 아니면 확인 못 한 것으로 버린다. seen으로 같은 짝은 한 번만."""
+        key = (name, label)
+        if key not in seen:
+            reply = await verify_chat(tag_verify_user(text, name, label, graph))
+            try:
+                ans = parse_tag_verify(reply["message"]["content"])
+                seen[key] = tag_verified(ans, text, concept_names(name, graph), threshold, subject_match) is None
+            except ValueError:
+                log.info("추출: '%s' → '%s' 확인 응답이 JSON이 아니라 버려요.", name, label)
+                seen[key] = False
+        return seen[key]
 
     async def extract_two(text: str) -> tuple[list[Any], list[Any]]:
         data = await chat(text)
@@ -667,21 +670,39 @@ def make_ollama_extractor(ollama_url: str, model: str, graph: Mapping[str, Any],
         ents, rels, dropped = filter_example_copies(text, ents, rels)
         if dropped:
             log.info("추출: 프롬프트 예시를 베낀 엔티티 %d개를 버렸어요(%s).", len(dropped), ", ".join(dropped)[:120])
-        rels = await check_step1(text, rels, ents)
-        add_e: list[dict] = []
-        add_r: list[dict] = []
-        for ent in tag_link_targets(ents, rels, vocabulary):
+        # 2단계: 개념마다 태그 연결(subject 확인까지). 확인(verify-all)은 1단계 관계와 겹치는지 본 뒤에 한다
+        picks: list[tuple[str, list[dict[str, Any]]]] = []
+        for ent in tag_link_targets(ents, rels, vocabulary, tag_types, text):
             reply = await tag_chat(tag_link_user(text, ent))
             try:
                 items = parse_tag_links(reply["message"]["content"])
             except ValueError:
                 log.info("추출: '%s' 태그 연결 응답이 JSON이 아니라 건너뛰어요.", ent["name"])
                 continue
-            names = concept_names(ent["name"], graph) if tag_prompt == "v2" else None
-            picked, _ = select_tag_links(items, text, vocabulary, threshold, subject_names=names)
+            names = concept_names(ent["name"], graph) if tag_prompt != "v1" else None  # v2·v3는 subject 확인
+            picked, _ = select_tag_links(items, text, vocabulary, threshold, subject_names=names,
+                                         subject_mode=subject_match)
+            picks.append((ent["name"], picked))
+        # 1단계 태그 관계 처리(T-238)
+        seen: dict[tuple[str, str], bool] = {}
+        agreed: set[tuple[str, str]] = set()
+        if step1_tags != "keep":
+            pairs = step1_tag_relations(ents, rels, vocabulary)
+            if agree and step1_tags == "verify-all":  # 두 호출이 같은 짝을 냄 → 확인 없이 남김(T-240)
+                agreed = set(pairs) & {(n, p["label"]) for n, ps in picks for p in ps}
+            keep: list[tuple[str, str]] = []
+            if verify_chat is not None:
+                for name, label in pairs:
+                    if (name, label) in agreed or await confirmed(text, name, label, seen):
+                        keep.append((name, label))
+            rels = drop_step1_tag_relations(rels, vocabulary, keep)
+        add_e: list[dict] = []
+        add_r: list[dict] = []
+        for name, picked in picks:
             if step1_tags == "verify-all":  # 2단계 연결도 확인(T-238)
-                picked = [p for p in picked if await confirmed(text, ent["name"], p["label"])]
-            e2, r2 = tag_link_additions(ent["name"], picked, graph)
+                picked = [p for p in picked
+                          if (name, p["label"]) in agreed or await confirmed(text, name, p["label"], seen)]
+            e2, r2 = tag_link_additions(name, picked, graph)
             add_e += e2
             add_r += r2
         ents, rels, _ = merge_tag_links(ents, rels, add_e, add_r)
@@ -1002,7 +1023,10 @@ def build_default_worker(settings: Settings, workspaces: Iterable[str] | None = 
         extractor=make_ollama_extractor(settings.extract_ollama_url, settings.extract_model, graph,
                                         steps=settings.extract_steps, tag_prompt=settings.extract_tag_prompt,
                                         step1_tags=settings.extract_step1_tags,
-                                        verify_prompt=settings.extract_verify_prompt),
+                                        verify_prompt=settings.extract_verify_prompt,
+                                        tag_types=settings.extract_tag_types,
+                                        subject_match=settings.extract_subject_match,
+                                        agree=settings.extract_verify_agree),
         insert=make_result_writer(settings),
         cloud_extractor=_default_cloud(settings, graph),
         vocabulary=build_extraction_config(graph)["vocabulary"],

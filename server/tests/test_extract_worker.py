@@ -1244,8 +1244,9 @@ def test_extract_tag_prompt_setting_defaults_to_v2_and_validates(tmp_path):
     assert EXTRACT_TAG_PROMPTS == TAG_PROMPT_VARIANTS and DEFAULT_EXTRACT_TAG_PROMPT == DEFAULT_TAG_PROMPT == "v2"
     assert make_settings(tmp_path).extract_tag_prompt == "v2"
     assert make_settings(tmp_path, EXTRACT_TAG_PROMPT=" V1 ").extract_tag_prompt == "v1"
+    assert make_settings(tmp_path, EXTRACT_TAG_PROMPT="v3").extract_tag_prompt == "v3"  # T-245 스위치
     with pytest.raises(ValueError, match="EXTRACT_TAG_PROMPT"):
-        make_settings(tmp_path, EXTRACT_TAG_PROMPT="v3")
+        make_settings(tmp_path, EXTRACT_TAG_PROMPT="v4")
 
 
 def test_default_worker_tag_prompt_v1_ignores_subject(tmp_path, ollama):
@@ -1487,7 +1488,8 @@ def test_worker_step1_tags_drop_keeps_only_step2_links(tmp_path, ollama):
 
 def test_worker_step1_tags_verify_all_also_checks_step2_links(tmp_path, ollama):
     """verify-all: 1단계 태그 관계와 2단계가 고른 연결 모두 확인 호출, 확인을 못 넘은 2단계 연결은 더하지 않는다."""
-    s = make_settings(tmp_path, EXTRACT_OLLAMA_URL=ollama.url, EXTRACT_STEP1_TAGS="verify-all")
+    s = make_settings(tmp_path, EXTRACT_OLLAMA_URL=ollama.url, EXTRACT_STEP1_TAGS="verify-all",
+                      EXTRACT_VERIFY_AGREE="false")  # 두 호출 일치(T-240 기본 켬)는 아래 다른 테스트에서
     text = "스타포스 강화는 확률로 별을 붙인다. 몬스터파크는 하루 7회까지 클리어할 수 있다."
     ew.enqueue(s, COMMON_WS, "doc-a", text)
     _step1_two_tags(ollama, text)
@@ -1498,9 +1500,8 @@ def test_worker_step1_tags_verify_all_also_checks_step2_links(tmp_path, ollama):
     asyncio.run(ew.build_default_worker(s, [COMMON_WS]).run_window(IN_WINDOW))
     asked = [(c["messages"][1]["content"].split("[개념] ", 1)[1].split("\n", 1)[0],
               c["messages"][1]["content"].split("[구조] ", 1)[1].split(":", 1)[0]) for c in _verify_calls(ollama)]
-    # 1단계 두 관계 + 2단계 두 연결(스타포스 강화 → 확률형 강화는 1단계와 같은 짝이어도 2단계 몫으로 다시 확인)
-    assert asked == [("스타포스 강화", "확률형 강화"), ("버닝 필드", "기간당 한도"),
-                     ("스타포스 강화", "확률형 강화"), ("버닝 필드", "확률형 강화")]
+    # 1단계 두 관계 + 2단계 새 연결 하나(스타포스 강화 → 확률형 강화는 1단계와 같은 짝이라 다시 묻지 않음, T-240)
+    assert asked == [("스타포스 강화", "확률형 강화"), ("버닝 필드", "기간당 한도"), ("버닝 필드", "확률형 강화")]
     (res,) = list((tmp_path / "rag" / COMMON_WS / ew.RESULTS_DIR).glob("*.json"))
     rels = json.loads(res.read_text(encoding="utf-8"))["relationships"]
     assert [(r["source"], r["target"]) for r in rels] == [("스타포스 강화", "확률형 강화")]
@@ -1514,7 +1515,7 @@ def test_extract_verify_prompt_setting_defaults_to_v2_and_validates(tmp_path):
     assert make_settings(tmp_path).extract_verify_prompt == "v2"
     assert make_settings(tmp_path, EXTRACT_VERIFY_PROMPT=" V1 ").extract_verify_prompt == "v1"
     with pytest.raises(ValueError, match="EXTRACT_VERIFY_PROMPT"):
-        make_settings(tmp_path, EXTRACT_VERIFY_PROMPT="v3")
+        make_settings(tmp_path, EXTRACT_VERIFY_PROMPT="v9")
 
 
 def test_default_worker_verifies_with_v2_prompt_and_v1_switch(tmp_path, ollama):
@@ -1530,3 +1531,64 @@ def test_default_worker_verifies_with_v2_prompt_and_v1_switch(tmp_path, ollama):
         assert len(calls) == 1 and ("[개념]의 일부" in calls[0]["messages"][0]["content"]) is rule
         (res,) = list((tmp_path / sub / "rag" / COMMON_WS / ew.RESULTS_DIR).glob("*.json"))
         assert [r["target"] for r in json.loads(res.read_text(encoding="utf-8"))["relationships"]] == ["확률형 강화"]
+
+
+# ── T-240: 재현율 선택지(개념 범위·subject 엄격·두 호출 일치·확인 v3) ─────────────
+
+
+def test_extract_recall_settings_match_extract_and_validate(tmp_path):
+    from app.config import (DEFAULT_EXTRACT_SUBJECT_MATCH, DEFAULT_EXTRACT_TAG_TYPES, EXTRACT_SUBJECT_MATCHES,
+                            EXTRACT_TAG_TYPES)
+    from app.extract import DEFAULT_SUBJECT_MATCH, DEFAULT_TAG_LINK_TYPES, SUBJECT_MATCH_MODES, TAG_LINK_TYPE_MODES
+
+    assert EXTRACT_TAG_TYPES == TAG_LINK_TYPE_MODES and DEFAULT_EXTRACT_TAG_TYPES == DEFAULT_TAG_LINK_TYPES
+    assert EXTRACT_SUBJECT_MATCHES == SUBJECT_MATCH_MODES and DEFAULT_EXTRACT_SUBJECT_MATCH == DEFAULT_SUBJECT_MATCH
+    s = make_settings(tmp_path, EXTRACT_TAG_TYPES=" Wide ", EXTRACT_SUBJECT_MATCH="STRICT", EXTRACT_VERIFY_AGREE="true")
+    assert (s.extract_tag_types, s.extract_subject_match, s.extract_verify_agree) == ("wide", "strict", True)
+    assert make_settings(tmp_path, EXTRACT_VERIFY_AGREE="0").extract_verify_agree is False
+    from app.config import DEFAULT_EXTRACT_VERIFY_AGREE
+    from app.extract import DEFAULT_VERIFY_AGREE
+    assert DEFAULT_EXTRACT_VERIFY_AGREE is DEFAULT_VERIFY_AGREE is True  # 운영 기본 켬(T-240)
+    assert make_settings(tmp_path).extract_verify_agree is True
+    assert make_settings(tmp_path, EXTRACT_VERIFY_PROMPT="v3").extract_verify_prompt == "v3"
+    with pytest.raises(ValueError, match="EXTRACT_TAG_TYPES"):
+        make_settings(tmp_path, EXTRACT_TAG_TYPES="all")
+    with pytest.raises(ValueError, match="EXTRACT_SUBJECT_MATCH"):
+        make_settings(tmp_path, EXTRACT_SUBJECT_MATCH="loose")
+    with pytest.raises(ValueError):
+        ew.make_ollama_extractor("http://127.0.0.1:1", "gemma4:12b", load_common_graph(COMMON_GRAPH), tag_types="all")
+
+
+def test_worker_wide_asks_rule_like_items_and_agree_skips_verify(tmp_path, ollama):
+    """wide: 규칙처럼 쓰인 지역도 2단계로 묻는다. agree: 1단계 관계와 2단계 연결이 같은 짝은 확인 호출 없이 남긴다."""
+    s = make_settings(tmp_path, EXTRACT_OLLAMA_URL=ollama.url, EXTRACT_STEP1_TAGS="verify-all",
+                      EXTRACT_TAG_TYPES="wide", EXTRACT_VERIFY_AGREE="true")
+    text = "스타포스 강화는 확률로 별을 붙인다.\n무릉도장은 하루 1회 입장 가능.\n메소"
+    ew.enqueue(s, COMMON_WS, "doc-a", text)
+    ollama.extraction = {
+        "entities": [{"name": "스타포스 강화", "type": "게임시스템"}, {"name": "무릉도장", "type": "지역"},
+                     {"name": "메소", "type": "재화"}],
+        "relationships": [{"source": "스타포스 강화", "target": "확률형 강화", "keywords": "확률", "description": "확률"}],
+    }
+    ollama.tag_content = None  # 2단계 기본 답: 확률형 강화(subject = 개념)
+    ollama.verify_content = lambda t, concept, label: json.dumps({"ok": False}, ensure_ascii=False)
+    asyncio.run(ew.build_default_worker(s, [COMMON_WS]).run_window(IN_WINDOW))
+    asked = [c["messages"][1]["content"].split("[개념] ", 1)[1].split("\n", 1)[0] for c in _tag_calls(ollama)]
+    assert asked == ["스타포스 강화 (게임시스템)", "무릉도장 (지역)"]  # 메소는 규칙 표지가 없어 안 물음
+    verified = [c["messages"][1]["content"].split("[개념] ", 1)[1].split("\n", 1)[0] for c in _verify_calls(ollama)]
+    assert verified == ["무릉도장"]  # 스타포스 강화 → 확률형 강화는 두 호출이 같아 확인 없이
+    (res,) = list((tmp_path / "rag" / COMMON_WS / ew.RESULTS_DIR).glob("*.json"))
+    rels = json.loads(res.read_text(encoding="utf-8"))["relationships"]
+    assert [(r["source"], r["target"]) for r in rels] == [("스타포스 강화", "확률형 강화")]
+
+
+def test_worker_subject_strict_drops_shorter_subject(tmp_path, ollama):
+    s = make_settings(tmp_path, EXTRACT_OLLAMA_URL=ollama.url, EXTRACT_STEP1_TAGS="keep", EXTRACT_SUBJECT_MATCH="strict")
+    text = "무릉도장 포인트샵에서 무릉도장 포인트로 산다. 무릉도장은 하루 1회까지."
+    ew.enqueue(s, COMMON_WS, "doc-a", text)
+    ollama.extraction = {"entities": [{"name": "무릉도장 포인트샵", "type": "게임시스템"}], "relationships": []}
+    ollama.tag_content = lambda t, concept: json.dumps({"tags": [
+        {"label": "기간당 한도", "confidence": 0.9, "evidence": "하루 1회까지", "subject": "무릉도장"}]}, ensure_ascii=False)
+    asyncio.run(ew.build_default_worker(s, [COMMON_WS]).run_window(IN_WINDOW))
+    (res,) = list((tmp_path / "rag" / COMMON_WS / ew.RESULTS_DIR).glob("*.json"))
+    assert json.loads(res.read_text(encoding="utf-8"))["relationships"] == []

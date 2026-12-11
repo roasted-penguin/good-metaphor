@@ -21,8 +21,13 @@
     {
       "sentence": "정부가 국채를 대량으로 찍어 돈을 풀자 장바구니 물가가 뛰었다.",
       "floor": 0.0034
+    },
+    {
+      "sentence": "Learning to code takes steady practice every day; cramming on weekends doesn't work.",
+      "floor": 0.0023,
+      "task": "T-243"
     }
   ],
-  "updated": "2026-11-22",
+  "updated": "2026-12-12",
   "threshold": 0.005
 }

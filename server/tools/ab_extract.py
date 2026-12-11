@@ -44,7 +44,25 @@ tests/fixtures/ab_extract_tag_labels.json(범위 안 연결 90개 판정)과 대
     .venv/bin/python -m tools.ab_extract --models gemma4:12b --think off --steps two --tag-prompt v2 --step1-tags verify --reuse-step1
 `verify-all`이면 2단계 v2가 고른 연결도 같은 확인을 거친다(verify 줄이 있으면 1단계 확인을 다시 씀). `--verify-prompt v1|v2`는
 확인 프롬프트 판본이고 v1이 아니면 조합 키에 " vp=v2"가 붙는다.
+재현율(T-240): `--tag-types wide`면 2단계가 게임시스템 말고도 규칙처럼 쓰인 아이템·지역·재화(app.extract.rule_mention)를 묻는다
+(조합 키 " types=wide"). `--reuse-step1`이면 keep 줄은 같은 2단계 판본의 system keep 줄에서 1단계 원본과 게임시스템 응답을
+다시 쓰고 넓힌 개념만 새로 부른다. 확인 호출은 같은 청크·같은 확인 판본으로 이미 물은 짝이면 그 응답을 다시 쓴다.
+`--verify-prompt v3`는 근거 구절을 먼저 쓰고 ok를 마지막에 정하는 확인 판본. 표 계산에만 쓰는 두 선택:
+`--subject-match strict`(subject 안에 개념 이름이 낱말로 들 때만, 글자만 겹치면 통과하던 빈틈을 막음), `--agree on|off`(verify-all에서
+1단계 관계와 2단계 연결이 같은 짝은 확인 없이 남김, 운영 기본과 같게 on).
+    .venv/bin/python -m tools.ab_extract --models gemma4:12b --think off --steps two --tag-prompt v2 --step1-tags keep --tag-types wide --reuse-step1
+    .venv/bin/python -m tools.ab_extract --models gemma4:12b --think off --steps two --tag-prompt v2 --step1-tags verify-all --verify-prompt v3 --tag-types wide --reuse-step1
 `--fixture`로 다른 청크 고정본(예: tests/fixtures/ab_extract_chunks_holdout.json, 규칙 고를 때 안 본 청크)을 쓴다.
+관문 분모(T-242): 표에는 늘 두 맞는 연결률이 같이 나온다. 하나는 1단계가 뽑은 게임시스템 분모(T-236 관문),
+다른 하나는 규칙을 말하는 게임시스템 손 표시(tests/fixtures/ab_extract_rule_systems.json, 추출 결과를 보기 전에 표시) 분모다.
+`--gate-denominator rule`이면 관문 칸이 손 표시 분모(맞는 연결률 ≥ 70%, 표시 시스템이 있는 청크 중 맞는 연결 청크 ≥ 80%)를 쓴다.
+정밀도 ≥ 80%·파싱 조건은 같다. "표시 짝 재현"은 표시한 (시스템, 태그) 짝 중 이름이 맞는 개념이 그 태그로 이어진 수.
+`--prompt v3`(T-242)는 1단계가 규칙을 말하는 것만 게임시스템으로 뽑는 기준을 더한 v1이다.
+    .venv/bin/python -m tools.ab_extract --report-only --gate-denominator rule [--fixture tests/fixtures/ab_extract_chunks_holdout.json]
+고정본 재현율(T-245): `--tag-prompt v3`(표 효과 칸·아이템 효과도 그 개념의 규칙)와 `--retype on`(글에 이름이 있는 목록 밖
+추상구조를 게임시스템으로 바꿔 묻기, 조합 키 " retype=on"). `--reuse-step1`이면 통째로 다시 쓸 줄이 없을 때 같은 모델의 아무
+2단계 줄에서 1단계 원본만 다시 쓰고, 확인 판본만 바꾸면 같은 2단계 판본·범위·retype의 다른 확인 줄에서 1·2단계 원본을 다시 쓴다.
+    .venv/bin/python -m tools.ab_extract --models gemma4:12b --think off --steps two --tag-prompt v3 --tag-types wide --retype on --step1-tags verify-all --verify-prompt v3 --reuse-step1 --gate-denominator rule --subject-match strict
 """
 from __future__ import annotations
 
@@ -65,9 +83,10 @@ if str(SERVER_DIR) not in sys.path:
     sys.path.insert(0, str(SERVER_DIR))
 
 from app.extract import (  # noqa: E402
-    DEFAULT_PROMPT, DEFAULT_STEP1_TAGS, DEFAULT_TAG_PROMPT, ENTITY_TYPES, PROMPT_VARIANTS, STEP1_TAG_MODES,
+    DEFAULT_PROMPT, DEFAULT_STEP1_TAGS, DEFAULT_SUBJECT_MATCH, DEFAULT_VERIFY_AGREE, DEFAULT_TAG_LINK_TYPES, DEFAULT_TAG_PROMPT, ENTITY_TYPES,
+    PROMPT_VARIANTS, STEP1_TAG_MODES, SUBJECT_MATCH_MODES, TAG_LINK_TYPE_MODES,
     TAG_LINK_THRESHOLD, TAG_PROMPT_VARIANTS, _examples, _norm_name, _norm_type, build_extraction_config, concept_names,
-    DEFAULT_TAG_VERIFY, TAG_VERIFY_VARIANTS, drop_step1_tag_relations, filter_example_copies, filter_extraction, parse_tag_links, parse_tag_verify,
+    DEFAULT_TAG_VERIFY, TAG_VERIFY_VARIANTS, drop_step1_tag_relations, retype_unknown_abstract, filter_example_copies, filter_extraction, parse_tag_links, parse_tag_verify,
     select_tag_links, step1_tag_relations, tag_link_additions, tag_link_system_prompt, tag_link_targets, tag_link_user,
     tag_verified, tag_verify_system_prompt, tag_verify_user,
 )
@@ -81,6 +100,10 @@ HOLDOUT_GUIDE_IDS = (374, 379, 386, 389, 392, 404, 408, 411, 416, 425, 436, 448,
 # 2단계 연결 손 판정(T-236): (청크, 개념, 태그) → 입력 글이 그 연결을 뒷받침하는지. 그래프 일치(노드당 태그 1~2개라
 # 글이 맞게 말한 다른 구조도 "불일치"로 센다)보다 정밀도를 바로 보려고 둔다. 판정이 없는 연결은 "미판정"으로 따로 센다.
 TAG_LABELS = SERVER_DIR / "tests" / "fixtures" / "ab_extract_tag_labels.json"
+# 규칙을 말하는 게임시스템 손 표시(T-242): 추출 결과를 보기 전에 청크 원문과 태그 목록만 보고 표시한 (청크, 시스템, 태그).
+# --gate-denominator rule이면 관문의 맞는 연결률 분모를 1단계가 뽑은 게임시스템 대신 이 표시로 바꾼다.
+RULE_SYSTEMS = SERVER_DIR / "tests" / "fixtures" / "ab_extract_rule_systems.json"
+GATE_DENOMINATORS = ("system", "rule")  # system = 1단계가 뽑은 게임시스템(T-236), rule = 손 표시(T-242)
 OUT_DIR = SERVER_DIR.parent / ".tmp" / "ab-extract"
 OLLAMA = "http://127.0.0.1:11434"
 MODELS = ("gemma4:12b", "qwen3.5:9b")
@@ -240,16 +263,67 @@ def graph_tag_pairs(graph: Mapping[str, Any]) -> dict[str, set[str]]:
     return out
 
 
+def _rule_key(name: Any) -> str:
+    return _flat(_norm_name(name)).lower()
+
+
+def rule_matches(name: str, entry: Mapping[str, Any]) -> bool:
+    """추출 개념 이름이 손 표시 시스템(entry: names = 정규화한 이름·별칭)과 같은 시스템인지(T-242, 표시 파일 matching).
+    공백을 지우고 소문자로 바꾼 뒤 같거나 한쪽이 다른 쪽을 포함하면 같다."""
+    n = _rule_key(name)
+    return bool(n) and any(n == c or c in n or n in c for c in entry["names"])
+
+
+def load_rule_systems(path: Path = RULE_SYSTEMS,
+                      graph: Mapping[str, Any] | None = None) -> dict[str, list[dict[str, Any]]]:
+    """손 표시 파일 → {청크: [{system, names(정규화 이름·별칭), tags(정규화 태그 라벨)}]}. 고정본·홀드아웃을 합친다
+    (청크 id가 겹치지 않는다). graph를 주면 태그 id를 라벨로 바꾸고, 없으면 id 그대로 둔다. 파일이 없으면 빈 dict."""
+    if not path.exists():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    label = {t["id"]: t["label"] for t in (graph or {}).get("tags", []) if t.get("id")}
+    out: dict[str, list[dict[str, Any]]] = {}
+    for x in [*data.get("fixture", []), *data.get("holdout", [])]:
+        names = {_rule_key(n) for n in [x["system"], *x.get("aliases", [])]} - {""}
+        tags = {_flat(_norm_name(label.get(t, t))) for t in x["tags"]}
+        out.setdefault(x["chunkId"], []).append({"system": x["system"], "names": names, "tags": tags})
+    return out
+
+
+def rule_metrics(pairs: Iterable[tuple[str, str]], judged: Mapping[tuple[str, str], bool | None],
+                 rules: list[Mapping[str, Any]], game_names: Iterable[str] = ()) -> dict[str, Any]:
+    """손 표시 시스템(rules) 기준 지표(T-242). pairs는 (게임 개념, 태그) 연결, judged는 그 연결의 손 판정.
+    ruleSystems: 표시 시스템 수. ruleMatched: 이름이 맞는 추출 개념이 하나라도 있는 것(연결과 상관없이).
+    ruleCorrect: 이름이 맞는 개념에 손 판정 맞음 연결이 하나라도 있는 것(관문 rule 분모의 분자).
+    rulePairs·rulePairHits: 표시한 (시스템, 태그) 짝 수와, 이름이 맞는 개념이 그 태그로 이어진 짝 수(반대 방향 재현율)."""
+    pairs = list(pairs)
+    names = list(game_names)
+    out = {"ruleSystems": len(rules), "ruleMatched": 0, "ruleCorrect": 0, "rulePairs": 0, "rulePairHits": 0,
+           "ruleHits": []}
+    for e in rules:
+        mine = [(g, t) for g, t in pairs if rule_matches(g, e)]
+        out["ruleMatched"] += any(rule_matches(g, e) for g in names) or bool(mine)
+        out["ruleCorrect"] += any(judged.get(p) is True for p in mine)
+        hit = {_flat(t) for _, t in mine} & e["tags"]
+        out["rulePairs"] += len(e["tags"])
+        out["rulePairHits"] += len(hit)
+        if hit:
+            out["ruleHits"].append([e["system"], sorted(hit)])
+    return out
+
+
 def chunk_metrics(text: str, entities: list[Mapping[str, Any]], relationships: list[Mapping[str, Any]],
                   vocabulary: Iterable[str], seed_labels: Iterable[str] = (),
                   example_names: Iterable[str] = (),
                   known_pairs: Mapping[str, set[str]] | None = None,
-                  labels: Mapping[tuple[str, str, str], bool] | None = None, chunk: str = "") -> dict[str, Any]:
+                  labels: Mapping[tuple[str, str, str], bool] | None = None, chunk: str = "",
+                  rules: list[Mapping[str, Any]] | None = None) -> dict[str, Any]:
     """청크 하나의 추출 결과(파싱 직후 원본) → 지표. 운영과 같이 filter_extraction 뒤 수를 센다.
 
     known_pairs(graph_tag_pairs)를 주면 그래프 일치(graphPairs·graphAgree)도 센다.
     labels(load_tag_labels)와 chunk id를 주면 게임 개념 → 태그 연결마다 손 판정과 대조한다(T-236 관문):
-    pairOk·pairBad·pairUnjudged, 맞는 연결이 있는 게임시스템 수 correctSystems. pairs는 연결 목록(보고·판정 추가용)."""
+    pairOk·pairBad·pairUnjudged, 맞는 연결이 있는 게임시스템 수 correctSystems. pairs는 연결 목록(보고·판정 추가용).
+    rules(load_rule_systems의 그 청크 몫, T-242)를 주면 손 표시 시스템 기준 지표(rule_metrics)도 더한다."""
     vocab = {_norm_name(v) for v in vocabulary}
     allowed_types = {_norm_type(t) for t in ENTITY_TYPES}
     abstract = _norm_type(TAG_ENTITY_TYPE)
@@ -320,6 +394,7 @@ def chunk_metrics(text: str, entities: list[Mapping[str, Any]], relationships: l
         "copiedExamples": copied,
         "ungroundedGame": len(ungrounded),
         "seedNameHits": sorted(n for n in game if n in seeds),
+        **(rule_metrics(pairs, judged, rules, game) if rules is not None else {}),
     }
 
 
@@ -344,6 +419,9 @@ def summarize(rows: list[Mapping[str, Any]]) -> dict[str, Any]:
     correct_sys = sum(x.get("correctSystems", 0) for x in m)
     with_correct = sum(1 for x in m if x.get("correctSystems", 0) > 0 or x.get("pairOk", 0) > 0)
     secs = [r["seconds"] for r in rows if r.get("seconds") is not None]
+    rule_sys, rule_ok = sum(x.get("ruleSystems", 0) for x in m), sum(x.get("ruleCorrect", 0) for x in m)
+    rule_chunks = [x for x in m if x.get("ruleSystems", 0)]
+    rule_pairs = sum(x.get("rulePairs", 0) for x in m)
     return {
         "chunks": n,
         "parseFail": fails,
@@ -369,6 +447,17 @@ def summarize(rows: list[Mapping[str, Any]]) -> dict[str, Any]:
         "correctLinkRate": correct_sys / systems if systems else 0.0,
         "chunksWithCorrectLink": with_correct,
         "correctChunkRate": with_correct / len(m) if m else 0.0,
+        # 손 표시 분모(T-242): 규칙을 말하는 게임시스템 중 맞는 연결이 있는 것, 표시 시스템이 있는 청크 중 맞는 연결이 있는 것
+        "ruleSystems": rule_sys,
+        "ruleMatched": sum(x.get("ruleMatched", 0) for x in m),
+        "ruleCorrect": rule_ok,
+        "ruleLinkRate": rule_ok / rule_sys if rule_sys else 0.0,
+        "ruleChunks": len(rule_chunks),
+        "ruleChunksWithCorrect": sum(1 for x in rule_chunks if x.get("ruleCorrect", 0) > 0),
+        "ruleChunkRate": (sum(1 for x in rule_chunks if x.get("ruleCorrect", 0) > 0) / len(rule_chunks)
+                          if rule_chunks else 0.0),
+        "rulePairs": rule_pairs,
+        "rulePairHits": sum(x.get("rulePairHits", 0) for x in m),
         "jsonModeChunks": sum(1 for r in rows if r.get("jsonMode")),
         "typeOtherRate": total("typeOther") / total("rawEntities") if m and total("rawEntities") else 0.0,
         "typeOutsideRate": total("typeOutside") / total("rawEntities") if m and total("rawEntities") else 0.0,
@@ -382,15 +471,20 @@ def summarize(rows: list[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
-def passes(s: Mapping[str, Any]) -> bool:
+def passes(s: Mapping[str, Any], denominator: str = "system") -> bool:
     """L1 관문(T-236 정의, 메인 판정 2026-12-09 "틀린 태그 연결은 없는 연결보다 나쁨"): 파싱 실패 ≤ 5%,
     손 판정 정밀도 ≥ 80%(미판정 연결 0), 맞는 연결률(맞는 연결이 있는 게임시스템) ≥ 70%, 맞는 연결 청크 ≥ 80%.
-    게임시스템 연결률(틀린 연결 포함, T-209 관문)은 참고 지표로 내렸다."""
-    return not gate_misses(s)
+    게임시스템 연결률(틀린 연결 포함, T-209 관문)은 참고 지표로 내렸다.
+    denominator가 rule(T-242)이면 맞는 연결률·청크의 분모를 손 표시(규칙을 말하는 게임시스템, 그런 시스템이 있는 청크)로 바꾼다.
+    문턱(70%·80%)과 정밀도·파싱 조건은 같다."""
+    return not gate_misses(s, denominator)
 
 
-def gate_misses(s: Mapping[str, Any]) -> list[str]:
+def gate_misses(s: Mapping[str, Any], denominator: str = "system") -> list[str]:
     """미달 항목 이름(표·보고용). 통과면 빈 목록."""
+    if denominator not in GATE_DENOMINATORS:
+        raise ValueError(f"관문 분모는 {','.join(GATE_DENOMINATORS)} 중 하나예요: {denominator}")
+    rule = denominator == "rule"
     out = []
     if s["parseFailRate"] > MAX_PARSE_FAIL:
         out.append("파싱")
@@ -398,19 +492,20 @@ def gate_misses(s: Mapping[str, Any]) -> list[str]:
         out.append("미판정")
     elif s["precision"] < MIN_PRECISION:
         out.append("정밀도")
-    if s.get("correctLinkRate", 0.0) < MIN_LINK_RATE:
+    if s.get("ruleLinkRate" if rule else "correctLinkRate", 0.0) < MIN_LINK_RATE:
         out.append("맞는 연결")
-    if s.get("correctChunkRate", 0.0) < MIN_CHUNK_LINK_RATE:
+    if s.get("ruleChunkRate" if rule else "correctChunkRate", 0.0) < MIN_CHUNK_LINK_RATE:
         out.append("청크")
     return out
 
 
-def choose_default(summaries: Mapping[str, Mapping[str, Any]]) -> str | None:
+def choose_default(summaries: Mapping[str, Mapping[str, Any]], denominator: str = "system") -> str | None:
     """관문을 넘는 조합 중 맞는 연결률 높은 순, 같으면 빠른 순. 없으면 None(지금 기본값 유지)."""
-    ok = [(k, s) for k, s in summaries.items() if passes(s)]
+    ok = [(k, s) for k, s in summaries.items() if passes(s, denominator)]
     if not ok:
         return None
-    return sorted(ok, key=lambda kv: (-kv[1]["correctLinkRate"], kv[1]["secondsPerChunk"]))[0][0]
+    rate = "ruleLinkRate" if denominator == "rule" else "correctLinkRate"
+    return sorted(ok, key=lambda kv: (-kv[1][rate], kv[1]["secondsPerChunk"]))[0][0]
 
 
 def pending_chunks(chunks: list[Mapping[str, Any]], rows: Iterable[Mapping[str, Any]], key: str) -> list[Mapping[str, Any]]:
@@ -449,7 +544,8 @@ def should_abort(err: BaseException) -> bool:
 
 
 def combo_key(model: str, think: bool, prompt: str = DEFAULT_PROMPT, steps: str = "one",
-              tag_prompt: str = "v1", step1_tags: str = "keep", verify_prompt: str = "v1") -> str:
+              tag_prompt: str = "v1", step1_tags: str = "keep", verify_prompt: str = "v1",
+              types: str = "system", retype: bool = False) -> str:
     """조합 키. v1(기본) 프롬프트·한 단계는 T-413·T-185 결과 줄과 같은 키를 쓰려고 접미사를 붙이지 않는다.
     2단계 프롬프트가 v1이 아니면(T-236, 운영 기본 v2여도) " tag=v2"가 붙는다(한 단계에는 2단계 프롬프트가 없어 붙이지 않음)."""
     key = f"{model} think={'on' if think else 'off'}"
@@ -460,6 +556,10 @@ def combo_key(model: str, think: bool, prompt: str = DEFAULT_PROMPT, steps: str 
     key += f" steps={steps}"
     if tag_prompt != "v1":  # T-233 줄 키를 그대로 두려고 v1 기준
         key += f" tag={tag_prompt}"
+    if types != "system":  # T-240, 게임시스템만(T-238까지)은 접미사 없음
+        key += f" types={types}"
+    if retype:  # T-245, 목록 밖 추상구조를 게임시스템으로 바꿔 묻기(끔은 접미사 없음)
+        key += " retype=on"
     if step1_tags == "keep":  # T-238, keep(T-236까지)은 접미사 없음
         return key
     key += f" s1={step1_tags}"
@@ -468,26 +568,39 @@ def combo_key(model: str, think: bool, prompt: str = DEFAULT_PROMPT, steps: str 
 
 
 def apply_steps(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], graph: Mapping[str, Any],
-                threshold: float = TAG_LINK_THRESHOLD) -> tuple[list[dict], list[dict], dict[str, Any]]:
+                threshold: float = TAG_LINK_THRESHOLD, subject_mode: str = DEFAULT_SUBJECT_MATCH,
+                agree: bool = False) -> tuple[list[dict], list[dict], dict[str, Any]]:
     """결과 줄 → 지표에 넘길 (엔티티, 관계)와 2단계 정보. 한 단계 줄은 원본 그대로(정보는 빈 dict).
 
     2단계 줄: 1단계 원본에서 예시 베낌을 거르고(filter_example_copies), 2단계 응답마다 parse_tag_links →
     select_tag_links(threshold, 근거 구절 확인, 줄의 tagPrompt가 v2면 subject 확인) → tag_link_additions를 더한다.
-    응답이 JSON이 아니거나 호출이 실패한 개념은 연결 없이 넘어간다. info["links"]는 더한 (개념, 태그) 목록(손 판정 대조)."""
+    응답이 JSON이 아니거나 호출이 실패한 개념은 연결 없이 넘어간다. info["links"]는 더한 (개념, 태그) 목록(손 판정 대조).
+
+    subject_mode(T-240)는 2단계 답·확인 답의 subject 맞추기(subject_matches). agree(T-240)면 verify-all에서 1단계 관계와
+    2단계 연결이 같은 짝(두 호출이 따로 같은 연결을 냄)은 확인을 통과하지 못해도 남긴다."""
     ents, rels = list(row["entitiesRaw"]), list(row["relationshipsRaw"])
     if row.get("steps") != "two":
         return ents, rels, {}
+    if row.get("retype"):  # T-245: 글에 있는 목록 밖 추상구조 이름은 게임시스템으로(2단계가 물은 것과 같게)
+        ents = retype_unknown_abstract(ents, vocabulary, text)
     ents, rels, dropped = filter_example_copies(text, ents, rels, row.get("prompt") or DEFAULT_PROMPT)
-    v2 = (row.get("tagPrompt") or "v1") == "v2"  # tagPrompt가 없는 줄은 T-233(v1)
+    v2 = (row.get("tagPrompt") or "v1") != "v1"  # subject 확인(v2·v3). tagPrompt가 없는 줄은 T-233(v1)
     info = {"exampleDropped": dropped, "calls": 0, "callFails": 0, "linkedByStep2": 0, "added": 0, "links": [],
             "why": {"outside": 0, "low": 0, "evidence": 0, "subject": 0, "dup": 0, "over": 0}}
     mode = row.get("step1Tags") or "keep"  # T-238. 없는 줄은 1단계 관계 그대로
     checked: set[tuple[str, str]] = set()  # verify-all: 확인을 통과한 2단계 연결
     if mode == "verify-all":
-        checked = set(verified_pairs(row, text, vocabulary, graph, threshold, "step2Verify")) | set(
-            verified_pairs(row, text, vocabulary, graph, threshold))
+        checked = set(verified_pairs(row, text, vocabulary, graph, threshold, "step2Verify", subject_mode)) | set(
+            verified_pairs(row, text, vocabulary, graph, threshold, subject_mode=subject_mode))
+    agreed: set[tuple[str, str]] = set()
+    if agree and mode == "verify-all":
+        agreed = set(step1_tag_relations(ents, rels, vocabulary)) & set(
+            step2_pairs(row, text, vocabulary, graph, threshold, subject_mode))
+        checked |= agreed
     if mode != "keep":
-        kept = verified_pairs(row, text, vocabulary, graph, threshold) if mode in ("verify", "verify-all") else []
+        kept = verified_pairs(row, text, vocabulary, graph, threshold, subject_mode=subject_mode) \
+            if mode in ("verify", "verify-all") else []
+        kept = list(dict.fromkeys([*kept, *sorted(agreed)]))
         info["step1Pairs"] = len(step1_tag_relations(ents, rels, vocabulary))
         info["step1Kept"] = len(kept)
         rels = drop_step1_tag_relations(rels, vocabulary, kept)
@@ -502,7 +615,7 @@ def apply_steps(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], gr
             info["callFails"] += 1
             continue
         names = concept_names(call["entity"], graph) if v2 else None
-        picked, why = select_tag_links(items, text, vocabulary, threshold, subject_names=names)
+        picked, why = select_tag_links(items, text, vocabulary, threshold, subject_names=names, subject_mode=subject_mode)
         for k, v in why.items():
             info["why"][k] += v
         if mode == "verify-all":
@@ -518,8 +631,27 @@ def apply_steps(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], gr
     return ents, rels, info
 
 
+def step2_pairs(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], graph: Mapping[str, Any],
+                threshold: float = TAG_LINK_THRESHOLD, subject_mode: str = DEFAULT_SUBJECT_MATCH) -> list[tuple[str, str]]:
+    """줄의 2단계 응답에서 select_tag_links가 고른 짝(개념 정규화 이름, 라벨). 확인과 상관없이(agree 계산용, T-240)."""
+    v2 = (row.get("tagPrompt") or "v1") != "v1"
+    out = []
+    for call in row.get("step2") or []:
+        if call.get("error"):
+            continue
+        try:
+            items = parse_tag_links(call.get("content") or "")
+        except ValueError:
+            continue
+        names = concept_names(call["entity"], graph) if v2 else None
+        picked, _ = select_tag_links(items, text, vocabulary, threshold, subject_names=names, subject_mode=subject_mode)
+        out += [(_norm_name(call["entity"]), p["label"]) for p in picked]
+    return list(dict.fromkeys(out))
+
+
 def verified_pairs(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], graph: Mapping[str, Any],
-                   threshold: float = TAG_LINK_THRESHOLD, field: str = "step1Verify") -> list[tuple[str, str]]:
+                   threshold: float = TAG_LINK_THRESHOLD, field: str = "step1Verify",
+                   subject_mode: str = DEFAULT_SUBJECT_MATCH) -> list[tuple[str, str]]:
     """줄의 확인 응답(field: step1Verify = 1단계 태그 관계, step2Verify = verify-all의 2단계 연결)에서 tag_verified를
     통과한 짝(개념 정규화 이름, 라벨). 응답이 없거나 JSON이 아니거나 호출이 실패한 짝은 남기지 않는다(T-238)."""
     out = []
@@ -530,17 +662,22 @@ def verified_pairs(row: Mapping[str, Any], text: str, vocabulary: Iterable[str],
             ans = parse_tag_verify(call.get("content") or "")
         except ValueError:
             continue
-        if tag_verified(ans, text, concept_names(call["entity"], graph), threshold) is None:
+        if tag_verified(ans, text, concept_names(call["entity"], graph), threshold, subject_mode) is None:
             out.append((_norm_name(call["entity"]), call["label"]))
     return out
 
 
-def format_table(summaries: Mapping[str, Mapping[str, Any]], memory: Mapping[str, Mapping[str, Any]] | None = None) -> str:
+def format_table(summaries: Mapping[str, Mapping[str, Any]], memory: Mapping[str, Mapping[str, Any]] | None = None,
+                 denominator: str = "system") -> str:
+    """denominator(T-242)는 관문 칸이 쓰는 분모. 두 분모의 맞는 연결률은 늘 같이 보인다."""
     memory = memory or {}
-    head = ("| 조합 | 파싱 실패 | 엔티티/청크 | 관계/청크 | 손 판정 정밀도(관문, 미판정) | 맞는 연결률(관문) | "
-            "맞는 연결 청크(관문) | 게임시스템 연결률(참고) | 연결 청크(참고) | 전체 연결률(참고) | "
+    rule = denominator == "rule"
+    head = ("| 조합 | 파싱 실패 | 엔티티/청크 | 관계/청크 | 손 판정 정밀도(관문, 미판정) | "
+            f"맞는 연결률(뽑은 게임시스템{', 관문' if not rule else ''}) | 맞는 연결 청크{'(관문)' if not rule else ''} | "
+            f"맞는 연결률(규칙 시스템 손 표시{', 관문' if rule else ''}) | 규칙 청크{'(관문)' if rule else ''} | "
+            "표시 짝 재현 | 게임시스템 연결률(참고) | 연결 청크(참고) | 전체 연결률(참고) | "
             "그래프 일치(참고) | 초/청크(최대) | 최대 메모리 | Other·목록 밖 유형 | 예시 베낌 | JSON 모드 | 관문 |")
-    lines = [head, "| " + " | ".join(["---"] * 17) + " |"]
+    lines = [head, "| " + " | ".join(["---"] * 20) + " |"]
     for k, s in summaries.items():
         mem = memory.get(k) or {}
         gb = lambda b: f"{b / 1e9:.1f}GB" if b else "—"  # noqa: E731
@@ -551,6 +688,9 @@ def format_table(summaries: Mapping[str, Mapping[str, Any]], memory: Mapping[str
             f"{' 미판정 ' + str(s['pairUnjudged']) if s.get('pairUnjudged') else ''} | "
             f"{s.get('correctSystems', 0)}/{s['gameSystems']} ({s.get('correctLinkRate', 0.0):.0%}) | "
             f"{s.get('chunksWithCorrectLink', 0)}/{s['chunks'] - s['parseFail']} ({s.get('correctChunkRate', 0.0):.0%}) | "
+            f"{s.get('ruleCorrect', 0)}/{s.get('ruleSystems', 0)} ({s.get('ruleLinkRate', 0.0):.0%}) | "
+            f"{s.get('ruleChunksWithCorrect', 0)}/{s.get('ruleChunks', 0)} ({s.get('ruleChunkRate', 0.0):.0%}) | "
+            f"{s.get('rulePairHits', 0)}/{s.get('rulePairs', 0)} | "
             f"{s['linkedSystems']}/{s['gameSystems']} ({s['systemLinkRate']:.0%}) | "
             f"{s['chunksWithLink']}/{s['chunks'] - s['parseFail']} ({s['chunkLinkRate']:.0%}) | "
             f"{s['linkedGame']}/{s['gameEntities']} ({s['linkRate']:.0%}) | "
@@ -558,7 +698,7 @@ def format_table(summaries: Mapping[str, Mapping[str, Any]], memory: Mapping[str
             f"ps {gb(mem.get('psSize'))} · RSS {gb(mem.get('rss'))} | "
             f"{s['typeOtherRate']:.0%} · {s['typeOutsideRate']:.0%} | {s['copiedExamples']} | "
             f"{s['jsonModeChunks']}/{s['chunks']} | "
-            f"{'통과' if passes(s) else '미달(' + '·'.join(gate_misses(s)) + ')'} |")
+            f"{'통과' if passes(s, denominator) else '미달(' + '·'.join(gate_misses(s, denominator)) + ')'} |")
     return "\n".join(lines)
 
 
@@ -701,7 +841,9 @@ def run_one(chat: Any, text: str) -> dict[str, Any]:
 
 
 def run_two(chat: Any, tag_chat: Any, text: str, vocabulary: Iterable[str],
-            prompt: str = DEFAULT_PROMPT, step1: Mapping[str, Any] | None = None) -> dict[str, Any]:
+            prompt: str = DEFAULT_PROMPT, step1: Mapping[str, Any] | None = None,
+            types: str = DEFAULT_TAG_LINK_TYPES, step2_cache: Mapping[str, Mapping[str, Any]] | None = None,
+            retype: bool = False) -> dict[str, Any]:
     """청크 하나를 두 단계로: run_one(1단계) → 예시 베낌을 거른 뒤 tag_link_targets의 개념마다 tag_chat(2단계).
     시간은 단계별로 남긴다. 베낀 개념은 어차피 버리므로 2단계로 묻지 않는다.
 
@@ -709,7 +851,10 @@ def run_two(chat: Any, tag_chat: Any, text: str, vocabulary: Iterable[str],
     그 밖의 오류(시간 초과 등)는 그 개념의 error로만 남긴다.
 
     step1(같은 청크의 이전 2단계 줄)을 주면 1단계를 다시 부르지 않고 그 원본을 쓴다(--reuse-step1, T-236: 2단계
-    프롬프트만 바꿔 같은 개념으로 비교하고, 밤 시간창을 아낀다). 줄에 step1Reused가 남는다."""
+    프롬프트만 바꿔 같은 개념으로 비교하고, 밤 시간창을 아낀다). 줄에 step1Reused가 남는다.
+
+    types(T-240)는 물을 개념 범위(tag_link_targets). step2_cache(개념 정규화 이름 → 같은 2단계 프롬프트의 이전 응답)에
+    있는 개념은 다시 부르지 않고 그 응답을 쓴다(wide를 잴 때 게임시스템 응답은 이전 줄 그대로, 넓힌 개념만 새로)."""
     import asyncio
 
     if step1 is not None:
@@ -725,7 +870,16 @@ def run_two(chat: Any, tag_chat: Any, text: str, vocabulary: Iterable[str],
         return r
     vocabulary = list(vocabulary)
     ents, rels, _ = filter_example_copies(text, r["entitiesRaw"], r["relationshipsRaw"], prompt)
-    for ent in tag_link_targets(ents, rels, vocabulary):
+    if retype:  # T-245: 줄에 표시해 표 계산·확인 호출이 같은 엔티티를 쓰게
+        r["retype"] = True
+        ents = retype_unknown_abstract(ents, vocabulary, text)
+    for ent in tag_link_targets(ents, rels, vocabulary, types, text):
+        if step2_cache and ent["name"] in step2_cache:
+            prev = dict(step2_cache[ent["name"]])
+            prev["reused"] = True
+            r["step2"].append(prev)
+            r["step2Seconds"] += float(prev.get("seconds") or 0.0)
+            continue
         t0 = time.monotonic()
         call: dict[str, Any] = {"entity": ent["name"]}
         try:
@@ -745,13 +899,15 @@ def run_two(chat: Any, tag_chat: Any, text: str, vocabulary: Iterable[str],
 
 
 def run_verify(verify_chat: Any, text: str, base: Mapping[str, Any], vocabulary: Iterable[str],
-               graph: Mapping[str, Any], prompt: str = DEFAULT_PROMPT, step2: bool = False) -> dict[str, Any]:
+               graph: Mapping[str, Any], prompt: str = DEFAULT_PROMPT, step2: bool = False,
+               cache: Mapping[tuple[str, str], Mapping[str, Any]] | None = None) -> dict[str, Any]:
     """1단계 태그 관계 확인(T-238): base(같은 청크의 2단계 결과, 1단계·2단계 원본)에서 예시 베낌을 거른 1단계 태그 관계
     짝마다 verify_chat을 부른다. 줄에는 base 원본에 step1Verify(짝마다 응답 원본·시간)를 더하고 시간은 확인 몫을 더한다.
     연결·설정 오류면 abort(줄을 남기지 않음), 그 밖의 오류는 그 짝의 error로만 남긴다(그 짝은 버림).
 
     step2(verify-all)면 2단계 v2가 고른 연결 중 1단계 확인에 없는 짝도 확인해 step2Verify에 남긴다. base에 이미
-    step1Verify가 있으면(같은 청크의 verify 줄) 1단계 확인은 다시 부르지 않는다."""
+    step1Verify가 있으면(같은 청크의 verify 줄) 1단계 확인은 다시 부르지 않는다.
+    cache((개념 정규화 이름, 라벨) → 같은 확인 프롬프트의 이전 응답, T-240)에 있는 짝은 다시 부르지 않는다."""
     import asyncio
 
     r = {k: v for k, v in base.items() if k not in ("combo", "metrics", "step2Info")}
@@ -761,6 +917,12 @@ def run_verify(verify_chat: Any, text: str, base: Mapping[str, Any], vocabulary:
 
     def ask(pairs: Iterable[tuple[str, str]], field: str) -> dict[str, Any] | None:
         for name, label in pairs:
+            if cache and (name, label) in cache:
+                prev = dict(cache[(name, label)])
+                prev.update(entity=name, label=label, reused=True)
+                r[field].append(prev)
+                r["verifySeconds"] += float(prev.get("seconds") or 0.0)
+                continue
             t0 = time.monotonic()
             call: dict[str, Any] = {"entity": name, "label": label}
             try:
@@ -779,6 +941,8 @@ def run_verify(verify_chat: Any, text: str, base: Mapping[str, Any], vocabulary:
     if "step1Verify" not in r:
         r["step1Verify"] = []
         ents, rels, _ = filter_example_copies(text, r["entitiesRaw"], r["relationshipsRaw"], prompt)
+        if r.get("retype"):  # T-245: apply_steps와 같은 엔티티로
+            ents = retype_unknown_abstract(ents, vocabulary, text)
         if (stop := ask(step1_tag_relations(ents, rels, vocabulary), "step1Verify")) is not None:
             return stop
     if step2:
@@ -802,7 +966,8 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
            early_stop: bool = True, prompts: Iterable[str] = (DEFAULT_PROMPT,),
            deadline: datetime | None = None, steps: Iterable[str] = ("one",),
            tag_prompt: str = DEFAULT_TAG_PROMPT, reuse_step1: bool = False, step1_tags: str = "keep",
-           fixture: Path = FIXTURE, verify_prompt: str = DEFAULT_TAG_VERIFY) -> None:
+           fixture: Path = FIXTURE, verify_prompt: str = DEFAULT_TAG_VERIFY,
+           types: str = DEFAULT_TAG_LINK_TYPES, retype: bool = False) -> None:
     """조합마다 청크를 차례로. early_stop이면 파싱 실패가 허용 수를 넘는 순간 그 조합을 멈춘다(관문 탈락 확정).
     느린 맥에서 청크마다 600초 타임아웃을 다 기다리지 않으려고 둔다(T-413).
 
@@ -812,7 +977,11 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
     tag_prompt는 2단계 프롬프트 판본(T-236). reuse_step1이면 2단계 조합에서 같은 모델·thinking·1단계 프롬프트의
     v1 2단계 줄(1단계 성공)이 있는 청크는 그 1단계 원본을 다시 쓴다(없으면 1단계부터).
     step1_tags(T-238, 함수 기본 keep, 명령줄 기본은 운영 기본 verify-all)가 keep이 아니면 2단계 조합에만 쓴다. reuse_step1이면 같은 2단계 판본의 keep 줄을 통째로 다시 쓰고
-    (verify면 확인 호출만 새로), 없으면 두 단계부터 부른다."""
+    (verify면 확인 호출만 새로), 없으면 두 단계부터 부른다.
+
+    types(T-240)가 wide면 조합 키에 " types=wide"가 붙는다. reuse_step1이면 keep 줄은 같은 2단계 판본의 게임시스템만(system)
+    keep 줄에서 1단계 원본과 게임시스템 2단계 응답을 다시 쓰고 넓힌 개념만 새로 묻는다. 확인 호출은 어느 조합이든 같은
+    청크·같은 확인 프롬프트로 이미 한 짝이면 그 응답을 다시 쓴다(같은 짝을 두 번 묻지 않는다)."""
     from app.config import Settings
 
     graph = Settings.from_env().common_graph()
@@ -835,16 +1004,53 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
                 unload(other, base)
         for think, prompt, step in [(t, p, st) for t in thinks for p in prompts for st in steps]:
             s1 = step1_tags if step == "two" else "keep"
-            key = combo_key(model, think, prompt, step, tag_prompt, s1, verify_prompt)
+            ty = types if step == "two" else "system"
+            rt = retype and step == "two"
+            key = combo_key(model, think, prompt, step, tag_prompt, s1, verify_prompt, ty, rt)
             reuse: dict[str, Mapping[str, Any]] = {}
-            src = combo_key(model, think, prompt, "two", "v1" if s1 == "keep" else tag_prompt)
-            if reuse_step1 and step == "two" and src != key:
+            # 1단계 원본만 다시 쓰기(T-245): 같은 모델·thinking·1단계 프롬프트의 아무 2단계 줄. 2단계 판본이나 retype을 바꿔
+            # 통째로 다시 쓸 줄(reuse)이 없을 때 1단계를 다시 부르지 않으려고 둔다
+            step1_any: dict[str, Mapping[str, Any]] = {}
+            if reuse_step1 and step == "two":
+                for r in _load_rows(rows_path):
+                    if (r.get("model") == model and r.get("think") == think and (r.get("prompt") or DEFAULT_PROMPT) == prompt
+                            and r.get("steps") == "two" and not r.get("error") and "entitiesRaw" in r):
+                        step1_any.setdefault(r["chunk"], r)
+            step2_cache: dict[str, dict[str, Mapping[str, Any]]] = {}  # 청크 → 개념 → 이전 2단계 응답(T-240)
+            if s1 == "keep" and ty != "system":
+                src = combo_key(model, think, prompt, "two", tag_prompt)
+            else:
+                src = combo_key(model, think, prompt, "two", "v1" if s1 == "keep" else tag_prompt, types=ty)
+            if reuse_step1 and step == "two" and src != key and not rt:
                 reuse = {r["chunk"]: r for r in _load_rows(rows_path)
                          if r["combo"] == src and not r.get("error") and "entitiesRaw" in r}
-                if s1 == "verify-all":  # 같은 청크의 verify 줄이 있으면 1단계 확인까지 다시 쓴다
+                if s1 == "keep" and ty != "system":
+                    step2_cache = {c: {x["entity"]: x for x in r.get("step2") or [] if not x.get("error")}
+                                   for c, r in reuse.items()}
+                if s1 == "verify-all" and ty == "system":  # 같은 청크의 verify 줄이 있으면 1단계 확인까지 다시 쓴다
                     vkey = combo_key(model, think, prompt, "two", tag_prompt, "verify", verify_prompt)
                     reuse.update({r["chunk"]: r for r in _load_rows(rows_path)
                                   if r["combo"] == vkey and not r.get("error") and "step1Verify" in r})
+            if reuse_step1 and step == "two" and s1 in ("verify", "verify-all") and not reuse:
+                # 확인 판본만 바꿔 재기(T-245): 같은 1단계·2단계 판본·개념 범위·retype의 다른 확인 판본 줄에서 1단계·2단계 원본만
+                # 다시 쓰고 확인은 새로 부른다(2단계를 다시 부르지 않음)
+                for r in _load_rows(rows_path):
+                    if (r.get("model") == model and r.get("think") == think and (r.get("prompt") or DEFAULT_PROMPT) == prompt
+                            and r.get("steps") == "two" and r.get("tagPrompt") == tag_prompt
+                            and (r.get("tagTypes") or "system") == ty and bool(r.get("retype")) == rt
+                            and r.get("step1Tags") in ("verify", "verify-all") and r.get("verifyPrompt") != verify_prompt
+                            and not r.get("error") and "entitiesRaw" in r and r["chunk"] not in reuse):
+                        prev_row = {k: v for k, v in r.items()
+                                    if k not in ("step1Verify", "step2Verify", "verifySeconds", "verifyPrompt", "step1Tags")}
+                        prev_row["seconds"] = float(r.get("step1Seconds") or 0.0) + float(r.get("step2Seconds") or 0.0)
+                        reuse[r["chunk"]] = prev_row
+            verify_cache: dict[str, dict[tuple[str, str], Mapping[str, Any]]] = {}  # 청크 → 짝 → 이전 확인 응답(T-240)
+            for r in _load_rows(rows_path):
+                if r.get("verifyPrompt", "v1") == verify_prompt and r.get("think") == think:
+                    for f in ("step1Verify", "step2Verify"):
+                        for x in r.get(f) or []:
+                            if not x.get("error") and x.get("content") is not None:
+                                verify_cache.setdefault(r["chunk"], {})[(_norm_name(x["entity"]), x["label"])] = x
             todo = pending_chunks(chunks, _load_rows(rows_path), key)
             fails = sum(1 for r in _load_rows(rows_path) if r["combo"] == key and r.get("error"))
             if not todo or (early_stop and hopeless(fails, limit)):
@@ -876,11 +1082,14 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
                     if tag_chat and s1 != "keep" and c["id"] in reuse:
                         r = {k: v for k, v in reuse[c["id"]].items() if k != "combo"}  # 1단계·2단계 원본 그대로(T-238)
                     else:
-                        r = (run_two(chat, tag_chat, c["text"], vocab, prompt,
-                                     reuse.get(c["id"]) if s1 == "keep" else None) if tag_chat
-                             else run_one(chat, c["text"]))
+                        s1_row = reuse.get(c["id"]) if s1 == "keep" else None
+                        if s1_row is None and not step2_cache.get(c["id"]):
+                            s1_row = step1_any.get(c["id"])
+                        r = (run_two(chat, tag_chat, c["text"], vocab, prompt, s1_row, ty, step2_cache.get(c["id"]), rt)
+                             if tag_chat else run_one(chat, c["text"]))
                     if verify_chat and not r.get("abort"):
-                        r = run_verify(verify_chat, c["text"], r, vocab, graph, prompt, step2=s1 == "verify-all")
+                        r = run_verify(verify_chat, c["text"], r, vocab, graph, prompt, step2=s1 == "verify-all",
+                                       cache=verify_cache.get(c["id"]))
                     if r.get("abort"):
                         print(f"[{key}] {c['id']}: 맥 Ollama 연결·설정 오류라 멈춰요({r['error']}). 줄은 남기지 않았어요.",
                               flush=True)
@@ -888,7 +1097,7 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
                         break
                     row = {"combo": key, "model": model, "think": think, "prompt": prompt, "steps": step,
                            "chunk": c["id"], **r,
-                           **({"tagPrompt": tag_prompt, "step1Tags": s1} if step == "two" else {}),
+                           **({"tagPrompt": tag_prompt, "step1Tags": s1, "tagTypes": ty} if step == "two" else {}),
                            **({"verifyPrompt": verify_prompt} if s1 in ("verify", "verify-all") else {})}
                     with rows_path.open("a", encoding="utf-8") as f:
                         f.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -915,7 +1124,9 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
 
 
 def report(out_dir: Path, limit: int | None = None,
-           threshold: float = TAG_LINK_THRESHOLD, fixture: Path = FIXTURE) -> tuple[str, dict, str | None]:
+           threshold: float = TAG_LINK_THRESHOLD, fixture: Path = FIXTURE,
+           subject_mode: str = DEFAULT_SUBJECT_MATCH, agree: bool = False,
+           denominator: str = "system") -> tuple[str, dict, str | None]:
     from app.config import Settings
 
     graph = Settings.from_env().common_graph()
@@ -924,6 +1135,7 @@ def report(out_dir: Path, limit: int | None = None,
     examples = {p: example_entity_names(p) for p in PROMPT_VARIANTS}
     known = graph_tag_pairs(graph)
     labels = load_tag_labels()
+    rules = load_rule_systems(RULE_SYSTEMS, graph)
     chunks = {c["id"]: c for c in json.loads(Path(fixture).read_text(encoding="utf-8"))["chunks"][:limit]}
     by_combo: dict[str, list[dict]] = {}
     for r in _load_rows(out_dir / "rows.jsonl"):
@@ -931,27 +1143,28 @@ def report(out_dir: Path, limit: int | None = None,
             continue
         if not r.get("error"):
             text = chunks[r["chunk"]]["text"]
-            ents, rels, info = apply_steps(r, text, vocab, graph, threshold)
+            ents, rels, info = apply_steps(r, text, vocab, graph, threshold, subject_mode, agree)
             r["metrics"] = chunk_metrics(text, ents, rels, vocab, seeds, examples[r.get("prompt") or DEFAULT_PROMPT], known,
-                                         labels, r["chunk"])
+                                         labels, r["chunk"], rules.get(r["chunk"], []))
             if info:
                 r["step2Info"] = info
         by_combo.setdefault(r["combo"], []).append(r)
-    order = [combo_key(m, t, p, st, tp, s1, vp) for m in MODELS for t in THINKS for p in PROMPT_VARIANTS for st in STEPS
-             for tp in TAG_PROMPT_VARIANTS for s1 in STEP1_TAG_MODES for vp in TAG_VERIFY_VARIANTS]
+    order = [combo_key(m, t, p, st, tp, s1, vp, ty, rt) for m in MODELS for t in THINKS for p in PROMPT_VARIANTS
+             for st in STEPS for tp in TAG_PROMPT_VARIANTS for ty in TAG_LINK_TYPE_MODES for rt in (False, True)
+             for s1 in STEP1_TAG_MODES for vp in TAG_VERIFY_VARIANTS]
     order = list(dict.fromkeys(order))  # 한 단계는 2단계 판본과 상관없이 같은 키
     summaries = {k: summarize(by_combo[k]) for k in order + sorted(set(by_combo) - set(order)) if k in by_combo}
     mem_path = out_dir / "memory.json"
     memory = json.loads(mem_path.read_text()) if mem_path.exists() else {}
     (out_dir / "summary.json").write_text(json.dumps(summaries, ensure_ascii=False, indent=2))
-    table = format_table(summaries, memory)
+    table = format_table(summaries, memory, denominator)
     two = {k: summarize_steps(by_combo[k], labels) for k in summaries if any(r.get("steps") == "two" for r in by_combo[k])}
     if two:
         table += "\n\n" + format_step_table(two, threshold)
         for k, v in two.items():
             summaries[k]["steps"] = v
         (out_dir / "summary.json").write_text(json.dumps(summaries, ensure_ascii=False, indent=2))
-    return table, summaries, choose_default(summaries)
+    return table, summaries, choose_default(summaries, denominator)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -976,6 +1189,17 @@ def main(argv: list[str] | None = None) -> int:
                     help=f"1단계 태그 관계 처리({','.join(STEP1_TAG_MODES)}, T-238). verify = 관계마다 확인 호출, drop = 2단계만")
     ap.add_argument("--verify-prompt", default=DEFAULT_TAG_VERIFY,
                     help=f"확인 호출 프롬프트 판본({','.join(TAG_VERIFY_VARIANTS)}, T-238). verify·verify-all에만 쓴다")
+    ap.add_argument("--tag-types", default=DEFAULT_TAG_LINK_TYPES,
+                    help=f"2단계로 물을 개념 범위({','.join(TAG_LINK_TYPE_MODES)}, T-240). wide = 규칙처럼 쓰인 아이템·지역·보스·재화도")
+    ap.add_argument("--retype", default="off", choices=("on", "off"),
+                    help="목록 밖 추상구조 중 글에 이름이 있는 것을 게임시스템으로 바꿔 2단계로 묻는다(T-245, 조합 키 retype=on)")
+    ap.add_argument("--subject-match", default=DEFAULT_SUBJECT_MATCH,
+                    help=f"subject 맞추기({','.join(SUBJECT_MATCH_MODES)}, T-240, 표 계산에만 쓴다)")
+    ap.add_argument("--agree", default="on" if DEFAULT_VERIFY_AGREE else "off", choices=("on", "off"),
+                    help="verify-all에서 1단계 관계와 2단계 연결이 같은 짝은 확인 없이 남긴다(T-240, 운영 기본과 같게 on, 표 계산에만 쓴다)")
+    ap.add_argument("--gate-denominator", default="system", choices=GATE_DENOMINATORS,
+                    help="관문 맞는 연결률의 분모(T-242). system = 1단계가 뽑은 게임시스템, rule = 규칙을 말하는 게임시스템 손 표시"
+                         "(tests/fixtures/ab_extract_rule_systems.json). 표 계산에만 쓴다")
     ap.add_argument("--fixture", default=str(FIXTURE), help="청크 고정본 경로(기본: 규칙 고를 때 쓴 20청크)")
     ap.add_argument("--limit", type=int, default=20)
     ap.add_argument("--full", action="store_true", help="관문 탈락이 확정돼도 끝까지 돌린다(조기 중단 끔)")
@@ -1008,6 +1232,8 @@ def main(argv: list[str] | None = None) -> int:
             ap.error(f"--verify-prompt는 {','.join(TAG_VERIFY_VARIANTS)} 중에서 골라 주세요: {args.verify_prompt}")
         if args.step1_tags not in STEP1_TAG_MODES:
             ap.error(f"--step1-tags는 {','.join(STEP1_TAG_MODES)} 중에서 골라 주세요: {args.step1_tags}")
+        if args.tag_types not in TAG_LINK_TYPE_MODES:
+            ap.error(f"--tag-types는 {','.join(TAG_LINK_TYPE_MODES)} 중에서 골라 주세요: {args.tag_types}")
         if args.tag_prompt not in TAG_PROMPT_VARIANTS:
             ap.error(f"--tag-prompt는 {','.join(TAG_PROMPT_VARIANTS)} 중에서 골라 주세요: {args.tag_prompt}")
         try:
@@ -1017,8 +1243,12 @@ def main(argv: list[str] | None = None) -> int:
         run_ab([m.strip() for m in args.models.split(",") if m.strip()], thinks, args.limit, out_dir, args.ollama,
                early_stop=not args.full, prompts=prompts, deadline=deadline, steps=steps,
                tag_prompt=args.tag_prompt, reuse_step1=args.reuse_step1, step1_tags=args.step1_tags,
-               fixture=Path(args.fixture), verify_prompt=args.verify_prompt)
-    table, _, best = report(out_dir, args.limit, args.tag_threshold, Path(args.fixture))
+               fixture=Path(args.fixture), verify_prompt=args.verify_prompt, types=args.tag_types,
+               retype=args.retype == "on")
+    if args.subject_match not in SUBJECT_MATCH_MODES:
+        ap.error(f"--subject-match는 {','.join(SUBJECT_MATCH_MODES)} 중에서 골라 주세요: {args.subject_match}")
+    table, _, best = report(out_dir, args.limit, args.tag_threshold, Path(args.fixture), args.subject_match, args.agree == "on",
+                               args.gate_denominator)
     print(table)
     print(f"기본값 후보: {best or '없음(관문을 넘은 조합 없음, 지금 기본값 유지)'}")
     return 0
