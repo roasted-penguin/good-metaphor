@@ -1,6 +1,6 @@
 {
- "_comment": "T-236 손 판정: 게임 개념 → 태그 연결이 입력 글로 뒷받침되는지. 기준: 그 개념 자체의 규칙을 글이 말하고 태그 설명과 맞으면 ok. 그래프 노드 tags에 없어도 글이 말하면 ok(그래프 일치와 다름). why는 틀린 이유, from은 처음 나온 곳. 범위: gemma4:12b think=off 고정본 20청크의 한 번 추출, 2단계 v1(T-233), 2단계 v2(T-236) 결과. (청크, 개념, 태그)마다 하나라 출처가 달라도 같은 짝은 같은 판정. T-238: 홀드아웃 고정본(ab_extract_chunks_holdout.json, 가이드 20개 첫 청크)의 2단계 v2 결과(1단계 연결 + 2단계 연결) 전부를 같은 기준으로 더함(from = 홀드아웃 2단계 v2). verify·verify-all·drop은 이 연결의 부분집합이라 미판정이 생기지 않는다.",
- "source": "gemma4:12b think=off: 한 번 추출·steps=two(T-233)·steps=two tag=v2(T-236), 2026-12-09; 홀드아웃 gemma4:12b think=off steps=two tag=v2(T-238), 2026-12-09",
+ "_comment": "T-236 손 판정: 게임 개념 → 태그 연결이 입력 글로 뒷받침되는지. 기준: 그 개념 자체의 규칙을 글이 말하고 태그 설명과 맞으면 ok. 그래프 노드 tags에 없어도 글이 말하면 ok(그래프 일치와 다름). why는 틀린 이유, from은 처음 나온 곳. 범위: gemma4:12b think=off 고정본 20청크의 한 번 추출, 2단계 v1(T-233), 2단계 v2(T-236) 결과. (청크, 개념, 태그)마다 하나라 출처가 달라도 같은 짝은 같은 판정. T-238: 홀드아웃 고정본(ab_extract_chunks_holdout.json, 가이드 20개 첫 청크)의 2단계 v2 결과(1단계 연결 + 2단계 연결) 전부를 같은 기준으로 더함(from = 홀드아웃 2단계 v2). verify·verify-all·drop은 이 연결의 부분집합이라 미판정이 생기지 않는다. T-240: 2단계 개념 범위 wide(규칙처럼 쓰인 아이템·지역·재화도 물음)로 새로 나온 연결을 같은 기준으로 더함(from = 고정본·홀드아웃 2단계 wide(T-240), 고정본 17·홀드아웃 13). 확인 v3·두 호출 일치·subject strict 결과는 이 연결들의 부분집합이라 미판정이 생기지 않는다.",
+ "source": "gemma4:12b think=off: 한 번 추출·steps=two(T-233)·steps=two tag=v2(T-236), 2026-12-09; 홀드아웃 gemma4:12b think=off steps=two tag=v2(T-238), 2026-12-09; 고정본·홀드아웃 gemma4:12b think=off steps=two tag=v2 types=wide(T-240), 2026-12-12",
  "labels": [
   {
    "chunk": "guide-377-0",
@@ -1189,6 +1189,103 @@
    "ok": false,
    "why": "스테이지 수 변경일 뿐 앞 단계 해금이 아님",
    "from": "고정본 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "guide-374-0",
+   "entity": "주문서",
+   "label": "보유 자산 손실 위험",
+   "ok": false,
+   "why": "실패해도 잃는 것은 이미 가진 능력치가 아니라 남은 강화 횟수(정해진 도전 횟수 쪽)",
+   "from": "홀드아웃 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "guide-374-0",
+   "entity": "주문서",
+   "label": "정해진 도전 횟수",
+   "ok": true,
+   "from": "홀드아웃 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "guide-386-0",
+   "entity": "하이퍼 스탯 포인트",
+   "label": "꾸준한 누적 성장",
+   "ok": false,
+   "why": "레벨업마다 주는 것이지 매일 나눠 쌓아야 하는 구조가 아님",
+   "from": "홀드아웃 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "guide-386-0",
+   "entity": "하이퍼 스탯 포인트",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "guide-392-0",
+   "entity": "명성치",
+   "label": "단계별 비용 증가",
+   "ok": false,
+   "why": "근거는 어빌리티 재설정 비용 규칙이고 명성치는 그 재화일 뿐",
+   "from": "홀드아웃 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "guide-408-0",
+   "entity": "아티팩트 크리스탈",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "guide-408-0",
+   "entity": "아티팩트 포인트",
+   "label": "단계적 해금",
+   "ok": false,
+   "why": "레벨이 오를 때 주는 보상일 뿐 앞 단계 해금 구조가 아님",
+   "from": "홀드아웃 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "guide-416-0",
+   "entity": "소울 웨폰",
+   "label": "확률형 강화",
+   "ok": true,
+   "from": "홀드아웃 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "guide-464-0",
+   "entity": "알리샤 소울 커넥터",
+   "label": "재사용 대기",
+   "ok": false,
+   "why": "분실 시 다시 받는 안내일 뿐 쓴 뒤 기다리는 시간이 없음",
+   "from": "홀드아웃 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "guide-467-0",
+   "entity": "훈장",
+   "label": "최소 요구 조건",
+   "ok": false,
+   "why": "수집 달성 보상이지 참여 조건이 아님",
+   "from": "홀드아웃 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "guide-470-0",
+   "entity": "아우룸 레기스",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "guide-470-0",
+   "entity": "악몽선경",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "guide-470-0",
+   "entity": "앵글러 컴퍼니",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 wide(T-240)"
   }
  ]
 }
