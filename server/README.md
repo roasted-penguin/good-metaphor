@@ -105,6 +105,11 @@ EMBEDDING_PROVIDER=ollama .venv/bin/python -m app.seed   # 맥의 Ollama bge-m3�
 - `RANK_MODE=score`: LightRAG에서 개체를 넓게(`RESCORE_POOL_K`, 기본 80) 받아, 그 노드들을 인덱스와 같은 임베딩(bge-m3)으로 브라우저와 같은 점수식으로 다시 매겨요(`app/rescore.py`). 점수 = 직접 유사도 × `directWeight` + 최고 태그 유사도(− `tagPenalty`) × `tagWeight` + 별칭 가산(`aliasBoost`, 약한 별칭은 메이플 단서가 있을 때만). 값은 확장 `config/admin.json`의 `retrieval`을 그대로 읽어요(`ADMIN_CONFIG_PATH`, 도커는 compose가 읽기 전용으로 마운트). 임베딩 글(노드: 태그 설명 + 예문 + 라벨 + 사실, 태그: 설명 + 예문)도 확장 `embedItems`와 같아요. 그래프 벡터는 첫 검색 때 한 글씩 임베딩해 메모리에 둬요(약 180개, 맥 Ollama로 수 초).
 - `RESCORE_POOL=graph`면 LightRAG를 부르지 않고 공통 그래프 전체를 점수로 매겨요(비교용).
 - `QUERY_MODE=keywords`: Gemini 키워드(hl·ll)로 LightRAG를 찾아요. `QUERY_MODE=sentence`: 키워드 LLM을 부르지 않고 문장 자체를 hl·ll로 넘겨요(호버당 LLM 호출 1번). `score`에서는 1위가 늘 LightRAG 후보 모음 안에 있어 두 질의의 순위가 같았어요.
+- `RESCORE_EMBEDDER`(T-241): 점수 순위에 쓰는 임베딩이에요. `index`(기본)는 인덱스와 같은 임베딩(`EMBEDDING_*`, bge-m3), `e5`는 확장과 같은 `Xenova/multilingual-e5-base` q8이에요.
+  - `e5`는 Node 보조 프로세스(`e5/embed.mjs`)가 확장 오프스크린과 같은 onnxruntime-web(WASM, 스레드 1개)·토크나이저·풀링으로 질의를 임베딩해요. 네이티브 onnxruntime(파이썬·Node)은 q8 결과가 달라(코사인 0.94~1.0) 쓰지 않아요(ADR 0011). 그래프 글은 확장 미리 계산 벡터(`extension/data/vectors/<관심사>.json`, `VECTORS_PATH`, 기본은 공통 그래프 폴더 옆 `vectors/`)를 쓰고, 없는 글만 임베딩해요. 그래서 같은 문장이면 브라우저와 같은 후보 순위가 나와요.
+  - 필요한 것: `node`(22, `E5_NODE`), `e5/` 옆이나 저장소 루트의 `node_modules`(onnxruntime-web·@huggingface/tokenizers, 판본은 `e5/package.json`이 루트 package-lock과 같게 고정), 모델 폴더(`E5_MODEL_DIR`, 기본은 평가 도구가 받아 둔 `node_modules/@huggingface/transformers/.cache/Xenova/multilingual-e5-base`). 모델만 따로 받으려면 `.venv/bin/python e5/fetch_model.py <폴더>`(커밋·sha256 고정).
+  - 도커는 `.env`에 `SERVER_TARGET=e5`, `RESCORE_EMBEDDER=e5`를 넣고 `docker compose build`. 이미지에 Node(약 120MB)·의존성(약 23MB)·모델(279MB)이 들어가 약 420MB 커져요. 보조 프로세스 메모리는 맥에서 약 170MB, 질의 한 문장 약 0.12초예요.
+  - 평가: `RESCORE_EMBEDDER=e5 .venv/bin/python -m tools.rescore_eval`(HTTP·비유 LLM 없이 같은 함수로 평가셋·검증·홀드아웃, `--lightrag`면 시드 인덱스의 후보 모음, `--compare 기준.json`이면 문장별 회귀).
 - 응답 `debug.rank`에 `{mode, query}`가 찍혀요. 파이썬 점수식이 확장 `retrieve()`와 같은지는 `tests/test_rescore.py`가 기준 파일(`tests/fixtures/rescore_parity.json`, 확장 `tests/unit/rescore-parity.test.mjs`가 만듦)로 확인해요. `retrieval.js` 점수식을 바꾸면 `RESCORE_PARITY_WRITE=1 node --test tests/unit/rescore-parity.test.mjs`로 다시 만들고 `rescore.py`도 같이 고쳐요.
 
 ## 추출 큐 워커(T-414, 서버에 붙임 T-161)

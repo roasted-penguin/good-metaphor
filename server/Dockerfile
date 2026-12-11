@@ -1,7 +1,7 @@
 # 대상(target) 두 가지(T-241):
 #   app(기본, 마지막 단계) = 서버만. RESCORE_EMBEDDER=index(인덱스 임베딩으로 점수 순위)
 #   e5 = app + Node·onnxruntime-web·e5-base q8 모델. RESCORE_EMBEDDER=e5(브라우저와 같은 벡터로 점수 순위)
-#        docker compose는 SERVER_TARGET=e5 로 고른다. 이미지가 약 400MB 커진다(ADR 0006 "e5 점수 순위")
+#        docker compose는 SERVER_TARGET=e5 로 고른다. 이미지가 약 420MB 커진다(ADR 0006 "e5 점수 순위")
 
 # --- e5 보조 프로세스 의존성(onnxruntime-web·토크나이저, 확장과 같은 판본, package-lock 고정) ---
 FROM node:22-slim AS e5-node
