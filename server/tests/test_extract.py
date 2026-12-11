@@ -224,6 +224,21 @@ def test_system_prompt_takes_prompt_variant(graph):
     assert "예시 4 입력" in v2 and "예시 3 입력" not in v1
 
 
+def test_v3_system_criteria_only_in_v3(graph):
+    """v3(T-242) = v1 + 게임시스템 기준(규칙을 말하는 것만). 예시는 v1 그대로, 관계 규칙(v2)은 없다."""
+    from app.extract_worker import extraction_system_prompt
+
+    v1, v3 = extraction_system_prompt(graph), extraction_system_prompt(graph, "v3")
+    assert "[게임시스템 기준]" in v3 and "[게임시스템 기준]" not in v1
+    assert "직접 말하는 것만" in v3 and "보상표" in v3 and "아이템·소모품이라도" in v3
+    assert "[관계 규칙]" not in v3 and "예시 2 입력" in v3 and "예시 3 입력" not in v3
+    assert build_extraction_config(graph, "v3")["prompt_overrides"] == build_extraction_config(graph)["prompt_overrides"]
+    # 게임시스템 설명 줄만 바뀌고 나머지 유형 설명은 v1과 같다
+    g1 = build_extraction_config(graph)["addon_params"]["entity_types_guidance"].splitlines()
+    g3 = build_extraction_config(graph, "v3")["addon_params"]["entity_types_guidance"].splitlines()
+    assert [x for x in g1 if x not in g3] == [x for x in g1 if x.startswith("- 게임시스템:")]
+
+
 def test_extraction_prompts_restores_global_prompts(config):
     before = {k: (list(v) if isinstance(v, list) else v) for k, v in PROMPTS.items()}
     with extraction_prompts(config):
@@ -239,7 +254,7 @@ def test_extraction_prompts_restores_on_error(config):
     assert PROMPTS["entity_extraction_json_examples"] == before
 
 
-@pytest.mark.parametrize("variant", ["v1", "v2"])
+@pytest.mark.parametrize("variant", ["v1", "v2", "v3"])
 def test_lightrag_accepts_config_and_formats_system_prompt(tmp_path, graph, variant):
     """실제 LightRAG 1.5.7이 설정을 받아 프롬프트 프로필에 반영하는지(LLM 호출 없음). v2(T-209)도 같은 길."""
     config = build_extraction_config(graph, variant)
