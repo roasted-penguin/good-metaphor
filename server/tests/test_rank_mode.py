@@ -126,7 +126,7 @@ def test_임베딩_실패는_RetrieverError():
 def test_lazy_retriever는_score면_rescorer를_붙인다(monkeypatch, tmp_path):
     from app import rag as rag_mod
 
-    s = _settings(rank_mode="score", rescore_pool_k=55, lightrag_working_dir=str(tmp_path))
+    s = _settings(rank_mode="score", rescore_embedder="index", rescore_pool_k=55, lightrag_working_dir=str(tmp_path))
     monkeypatch.setattr(rag_mod, "index_status", lambda _s: (True, None))
 
     async def fake_open(_s):
@@ -135,7 +135,7 @@ def test_lazy_retriever는_score면_rescorer를_붙인다(monkeypatch, tmp_path)
     monkeypatch.setattr(rag_mod, "open_rag", fake_open)
     lazy = LazyLightRAGRetriever(s, GRAPH)
     inner = asyncio.run(lazy._ensure())
-    assert inner._rescorer is not None and inner._pool_k == 55
+    assert inner._rescorer is not None and inner._pool_k == 55 and inner._pool == "graph"  # 기본 모음(T-241)
     s2 = _settings(rank_mode="context", lightrag_working_dir=str(tmp_path))
     assert asyncio.run(LazyLightRAGRetriever(s2, GRAPH)._ensure())._rescorer is None
 

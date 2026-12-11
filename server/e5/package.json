@@ -1,0 +1,9 @@
+{
+  "name": "analogy-api-e5",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@huggingface/tokenizers": "0.2.0",
+    "onnxruntime-web": "1.31.0-dev.20260914-8d85527a0"
+  }
+}

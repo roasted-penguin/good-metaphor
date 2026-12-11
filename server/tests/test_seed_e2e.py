@@ -120,9 +120,14 @@ def test_analogy_uses_seeded_lightrag_index(seeded_dir, llm_calls, query_params)
 
 
 def test_score_sentence_mode_through_seeded_index(seeded_dir, llm_calls, query_params):
-    """서버 기본(T-183): 키워드 LLM 없이 문장으로 LightRAG를 넓게 찾고, 점수로 다시 매긴 후보를 낸다."""
+    """T-183 조합: 키워드 LLM 없이 문장으로 LightRAG를 넓게 찾고, 점수로 다시 매긴 후보를 낸다.
+
+    기본은 e5 + 그래프 전체(T-241)라 여기서는 index 임베딩·LightRAG 모음을 명시한다(되돌림 경로 확인).
+    """
     llm = FakeLLM()
-    with TestClient(_app(make_settings(seeded_dir, RANK_MODE="score", QUERY_MODE="sentence"), llm)) as client:
+    st = make_settings(seeded_dir, RANK_MODE="score", QUERY_MODE="sentence", RESCORE_EMBEDDER="index",
+                       RESCORE_POOL="lightrag")
+    with TestClient(_app(st, llm)) as client:
         res = client.post("/v1/analogy", json={"sentence": SENTENCE}, headers=TOKEN)
     assert res.status_code == 200, res.text
     debug = res.json()["debug"]

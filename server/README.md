@@ -99,12 +99,20 @@ EMBEDDING_PROVIDER=ollama .venv/bin/python -m app.seed   # 맥의 Ollama bge-m3�
 
 `/v1/analogy`가 비유 LLM에 넘길 후보 3개를 고르는 방식이에요.
 
-기본은 `RANK_MODE=score` + `QUERY_MODE=sentence`예요(2026-12-09 맥 Ollama bge-m3 측정, ADR 0006 "T-183"). 예전 방식으로 되돌리려면 `RANK_MODE=context QUERY_MODE=keywords`.
+기본은 `RANK_MODE=score` + `QUERY_MODE=sentence` + `RESCORE_EMBEDDER=e5` + `RESCORE_POOL=graph`예요(2026-12-12 판정, ADR 0006 "e5 점수 순위"). 브라우저 확장과 같은 벡터·같은 점수식이라 같은 문장이면 같은 후보가 나오고, 호버 검색이 맥 Ollama를 부르지 않아요(규칙 8). bge-m3 점수 순위로 되돌리려면 `RESCORE_EMBEDDER=index RESCORE_POOL=lightrag`(도커는 `SERVER_TARGET=app`도), T-142 방식까지 되돌리려면 `RANK_MODE=context QUERY_MODE=keywords`.
+
+- `/health`의 `rank`에 `{mode, embedder, pool, ready, reason}`이 있어요. 기본(e5)인데 `node`·모델·`node_modules`가 없으면 `ready: false`와 할 일이 `reason`에 나오고, `/v1/analogy`는 503("검색 모델이 아직 준비되지 않았어요.")이에요. 순위가 브라우저와 달라지므로 bge-m3로 몰래 바꾸지 않아요.
+- 검색 인덱스(시드)는 `RESCORE_POOL=graph`여도 지금처럼 있어야 해요(없으면 503).
 
 - `RANK_MODE=context`: LightRAG hybrid 맥락의 개체 등장 순서(T-142까지). 점수는 순위로 매긴 1.0·0.9·0.8이에요.
 - `RANK_MODE=score`: LightRAG에서 개체를 넓게(`RESCORE_POOL_K`, 기본 80) 받아, 그 노드들을 인덱스와 같은 임베딩(bge-m3)으로 브라우저와 같은 점수식으로 다시 매겨요(`app/rescore.py`). 점수 = 직접 유사도 × `directWeight` + 최고 태그 유사도(− `tagPenalty`) × `tagWeight` + 별칭 가산(`aliasBoost`, 약한 별칭은 메이플 단서가 있을 때만). 값은 확장 `config/admin.json`의 `retrieval`을 그대로 읽어요(`ADMIN_CONFIG_PATH`, 도커는 compose가 읽기 전용으로 마운트). 임베딩 글(노드: 태그 설명 + 예문 + 라벨 + 사실, 태그: 설명 + 예문)도 확장 `embedItems`와 같아요. 그래프 벡터는 첫 검색 때 한 글씩 임베딩해 메모리에 둬요(약 180개, 맥 Ollama로 수 초).
-- `RESCORE_POOL=graph`면 LightRAG를 부르지 않고 공통 그래프 전체를 점수로 매겨요(비교용).
+- `RESCORE_POOL=graph`(기본)면 LightRAG에 묻지 않고 공통 그래프 전체를 점수로 매겨요. `lightrag`면 LightRAG 맥락의 노드만 매기는데, 지금 그래프 크기에서는 1위가 늘 그 안에 있어 hit@1이 같고, 질의 임베딩 때문에 호버마다 인덱스 임베딩(맥 bge-m3)을 불러요.
 - `QUERY_MODE=keywords`: Gemini 키워드(hl·ll)로 LightRAG를 찾아요. `QUERY_MODE=sentence`: 키워드 LLM을 부르지 않고 문장 자체를 hl·ll로 넘겨요(호버당 LLM 호출 1번). `score`에서는 1위가 늘 LightRAG 후보 모음 안에 있어 두 질의의 순위가 같았어요.
+- `RESCORE_EMBEDDER`(T-241): 점수 순위에 쓰는 임베딩이에요. `e5`(기본)는 확장과 같은 `Xenova/multilingual-e5-base` q8, `index`는 인덱스와 같은 임베딩(`EMBEDDING_*`, bge-m3)이에요.
+  - `e5`는 Node 보조 프로세스(`e5/embed.mjs`)가 확장 오프스크린과 같은 onnxruntime-web(WASM, 스레드 1개)·토크나이저·풀링으로 질의를 임베딩해요. 네이티브 onnxruntime(파이썬·Node)은 q8 결과가 달라(코사인 0.94~1.0) 쓰지 않아요(ADR 0011). 그래프 글은 확장 미리 계산 벡터(`extension/data/vectors/<관심사>.json`, `VECTORS_PATH`, 기본은 공통 그래프 폴더 옆 `vectors/`)를 쓰고, 없는 글만 임베딩해요. 그래서 같은 문장이면 브라우저와 같은 후보 순위가 나와요.
+  - 필요한 것: `node`(22, `E5_NODE`), `e5/` 옆이나 저장소 루트의 `node_modules`(onnxruntime-web·@huggingface/tokenizers, 판본은 `e5/package.json`이 루트 package-lock과 같게 고정), 모델 폴더(`E5_MODEL_DIR`, 기본은 평가 도구가 받아 둔 `node_modules/@huggingface/transformers/.cache/Xenova/multilingual-e5-base`). 모델만 따로 받으려면 `.venv/bin/python e5/fetch_model.py <폴더>`(커밋·sha256 고정).
+  - 도커 기본 대상(`e5`)에 다 들어 있어요(`docker compose build`). 이미지에 Node(122MB)·의존성(23MB)·모델(283MB)이 들어가 `app` 대상 435MB → `e5` 대상 875MB예요(2026-12-12 `docker images`, arm64). 보조 프로세스 메모리는 컨테이너(리눅스 arm64)에서 최대 약 1.6GB, 모델을 읽은 뒤 약 1.2~1.5GB(WASM 메모리는 줄지 않아요)이고, 질의 한 문장 약 0.15초예요. t4g.medium(4GB)에는 들어가지만 여유를 보고 써요.
+  - 평가: `RESCORE_EMBEDDER=e5 .venv/bin/python -m tools.rescore_eval`(HTTP·비유 LLM 없이 같은 함수로 평가셋·검증·홀드아웃, `--lightrag`면 시드 인덱스의 후보 모음, `--compare 기준.json`이면 문장별 회귀).
 - 응답 `debug.rank`에 `{mode, query}`가 찍혀요. 파이썬 점수식이 확장 `retrieve()`와 같은지는 `tests/test_rescore.py`가 기준 파일(`tests/fixtures/rescore_parity.json`, 확장 `tests/unit/rescore-parity.test.mjs`가 만듦)로 확인해요. `retrieval.js` 점수식을 바꾸면 `RESCORE_PARITY_WRITE=1 node --test tests/unit/rescore-parity.test.mjs`로 다시 만들고 `rescore.py`도 같이 고쳐요.
 
 ## 추출 큐 워커(T-414, 서버에 붙임 T-161)

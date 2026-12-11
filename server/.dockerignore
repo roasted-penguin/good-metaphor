@@ -4,3 +4,4 @@ __pycache__
 .pytest_cache
 tests
 rag_storage
+e5/node_modules
