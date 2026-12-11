@@ -14,6 +14,7 @@ from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Protocol
 
 from . import rescore
+from .e5 import text_hash
 
 log = logging.getLogger(__name__)
 
@@ -152,14 +153,23 @@ class Rescorer:
 
     그래프 벡터(태그·노드 글, embedItems와 같은 글)는 첫 검색 때 한 번 한 글씩 임베딩해 메모리에 둔다.
     질의도 한 문장씩이다(ADR 0011: 묶음에 따라 벡터가 달라지지 않게). bge-m3는 query/passage 접두어가 없다.
+    e5(T-241)는 확장과 같은 접두어를 붙이고, precomputed(sha1(접두어 없는 글) → 벡터)에 있는 그래프 글은 임베딩하지 않는다.
     """
 
-    def __init__(self, graph: dict[str, Any], retrieval: dict[str, Any], embed: EmbedFn) -> None:
+    def __init__(self, graph: dict[str, Any], retrieval: dict[str, Any], embed: EmbedFn, *,
+                 query_prefix: str = "", passage_prefix: str = "",
+                 precomputed: dict[str, list[float]] | None = None, closer: Callable[[], Awaitable[None]] | None = None
+                 ) -> None:
         self._graph = graph
         self._retrieval = rescore.retrieval_for(retrieval, graph)
         self._embed = embed
+        self._query_prefix = query_prefix
+        self._passage_prefix = passage_prefix
+        self._precomputed = precomputed or {}
+        self._closer = closer
         self._vecs: dict[str, list[float]] | None = None
         self._lock: asyncio.Lock | None = None
+        self.embedded_graph_texts = 0  # 미리 계산 벡터에 없어 임베딩한 그래프 글 수(확인용)
 
     async def _one(self, text: str) -> list[float]:
         out = await self._embed([text])
@@ -174,16 +184,24 @@ class Rescorer:
             if self._vecs is None:
                 vecs = {}
                 for key, text in rescore.embed_items(self._graph, self._retrieval):
-                    vecs[key] = await self._one(text)
+                    pre = self._precomputed.get(text_hash(text)) if self._precomputed else None
+                    if pre is None:
+                        pre = await self._one(self._passage_prefix + text)
+                        self.embedded_graph_texts += 1
+                    vecs[key] = pre
                 self._vecs = vecs
         return self._vecs
 
     async def rank(self, sentence: str, pool: list[str] | None, top_k: int = 3) -> list[Candidate]:
         vecs = await self._graph_vecs()
-        q = await self._one(sentence)
+        q = await self._one(self._query_prefix + sentence)
         scored = rescore.score_nodes(q, self._graph, vecs, self._retrieval, alias_text=sentence, pool=pool, top_k=top_k)
         return [build_candidate(c["node"], self._graph, tag_id=c["tagId"], score=c["score"], direct=c["direct"],
                                 tag_sim=c["tagSim"]) for c in scored]
+
+    async def close(self) -> None:
+        if self._closer is not None:
+            await self._closer()
 
 
 class LightRAGRetriever:
@@ -237,6 +255,22 @@ class LightRAGRetriever:
             raise RetrieverError(f"점수 순위 임베딩 실패: {type(e).__name__}") from e
 
 
+def make_rescorer(s: Any, graph: dict[str, Any], index_embed: Callable[[], EmbedFn]) -> Rescorer:
+    """설정(RESCORE_EMBEDDER)에 맞는 Rescorer.
+
+    index: 인덱스와 같은 임베딩 함수(bge-m3, T-183). e5: 확장과 같은 e5-base q8 WASM 보조 프로세스 + 미리 계산 그래프 벡터(T-241).
+    """
+    retrieval = rescore.load_retrieval(s.admin_config_path)
+    if getattr(s, "rescore_embedder", "index") != "e5":
+        return Rescorer(graph, retrieval, index_embed())
+    from . import e5
+
+    embedder_id, qp, pp = e5.e5_prefixes(s.admin_config_path)
+    pre = e5.load_precomputed(s.vectors_path, embedder_id, pp)
+    side = e5.E5Sidecar(s.e5_model_dir, node=s.e5_node)
+    return Rescorer(graph, retrieval, side.embed, query_prefix=qp, passage_prefix=pp, precomputed=pre, closer=side.close)
+
+
 class LazyLightRAGRetriever:
     """설정의 작업 디렉터리에 시드된 인덱스가 있으면 첫 검색 때 LightRAG를 열어 검색한다.
 
@@ -282,9 +316,8 @@ class LazyLightRAGRetriever:
             s = self._settings
             rescorer = None
             if getattr(s, "rank_mode", "context") == "score":
-                # 인덱스와 같은 임베딩 함수(bge-m3)로 문장·그래프 글을 임베딩한다. 가중치·감점·별칭은 확장 admin.json
-                rescorer = Rescorer(self._graph, rescore.load_retrieval(s.admin_config_path),
-                                    rag_mod.make_embedding_func(s))
+                # 가중치·감점·별칭은 확장 admin.json
+                rescorer = make_rescorer(s, self._graph, lambda: rag_mod.make_embedding_func(s))
             self._inner = LightRAGRetriever(rag=rag, graph=self._graph, rescorer=rescorer,
                                             pool=getattr(s, "rescore_pool", "lightrag"),
                                             pool_k=getattr(s, "rescore_pool_k", 80))
@@ -297,6 +330,8 @@ class LazyLightRAGRetriever:
 
     async def close(self) -> None:
         """앱 종료 때 저장소를 닫는다. 열지 않았으면 아무것도 하지 않는다."""
-        rag, self._rag, self._inner = self._rag, None, None
+        rag, inner, self._rag, self._inner = self._rag, self._inner, None, None
+        if inner is not None and inner._rescorer is not None:
+            await inner._rescorer.close()  # e5 보조 프로세스
         if rag is not None:
             await rag.finalize_storages()

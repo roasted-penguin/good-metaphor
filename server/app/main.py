@@ -36,6 +36,15 @@ def _opt_str(value: Any) -> str | None:
     return (value.strip() or None) if isinstance(value, str) else None
 
 
+def rank_embedder_id(s: Settings, index_emb: dict[str, Any]) -> str:
+    """debug.embedderId: 후보 순위를 정한 임베더. score + e5면 확장과 같은 e5(WASM), 아니면 인덱스 임베딩(T-241)."""
+    if s.rank_mode == "score" and s.rescore_embedder == "e5":
+        from .e5 import E5_EMBEDDER_ID
+
+        return f"wasm:{E5_EMBEDDER_ID}"
+    return f"{index_emb['provider']}:{index_emb['model']}"
+
+
 def create_app(deps: dict[str, Any] | None = None) -> FastAPI:
     deps = dict(deps or {})
     settings = deps.get("settings") or Settings.from_env()
@@ -163,7 +172,7 @@ def create_app(deps: dict[str, Any] | None = None) -> FastAPI:
         emb = embedding_identity(s)
         app.state.pipeline = AnalogyPipeline(graph, keyword_llm, analogy_llm, retriever, s.analogy_model,
                                              blocklist=app.state.blocklist,
-                                             embedder_id=f"{emb['provider']}:{emb['model']}",
+                                             embedder_id=rank_embedder_id(s, emb),
                                              query_mode=s.query_mode, rank_mode=s.rank_mode)
         return app.state.pipeline
 
