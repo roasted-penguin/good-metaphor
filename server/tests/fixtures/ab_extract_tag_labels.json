@@ -1436,6 +1436,80 @@
    "ok": false,
    "why": "소탕 횟수를 정할 수 있다는 말이지 기간마다 상한을 말하지 않음",
    "from": "고정본 2단계 v3·retype(T-245)"
+  },
+  {
+   "chunk": "guide-389-0",
+   "entity": "길드",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "홀드아웃 2단계 v3·retype(T-245)"
+  },
+  {
+   "chunk": "guide-404-0",
+   "entity": "V 코어",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v3·retype(T-245)"
+  },
+  {
+   "chunk": "guide-411-0",
+   "entity": "추가 옵션",
+   "label": "무작위 재추첨",
+   "ok": true,
+   "from": "홀드아웃 2단계 v3·retype(T-245)"
+  },
+  {
+   "chunk": "guide-411-0",
+   "entity": "환생의 불꽃",
+   "label": "무작위 재추첨",
+   "ok": true,
+   "from": "홀드아웃 2단계 v3·retype(T-245)"
+  },
+  {
+   "chunk": "guide-436-0",
+   "entity": "펫 능력치 이전 주문서",
+   "label": "재사용 대기",
+   "ok": false,
+   "why": "근거는 펫의 마법의 시간 이야기이고 주문서 자체에 다시 쓰기까지 기다리는 규칙이 없음",
+   "from": "홀드아웃 2단계 v3·retype(T-245)"
+  },
+  {
+   "chunk": "guide-454-0",
+   "entity": "링크 스킬",
+   "label": "공유되는 누적 혜택",
+   "ok": true,
+   "from": "홀드아웃 2단계 v3·retype(T-245)"
+  },
+  {
+   "chunk": "guide-465-0",
+   "entity": "아케인리버 스페셜 컨텐츠",
+   "label": "최소 요구 조건",
+   "ok": false,
+   "why": "근거는 스토리 퀘스트 완료(단계적 해금)이고 200레벨 조건은 에르다 스펙트럼 한 곳의 조건",
+   "from": "홀드아웃 2단계 v3·retype(T-245)"
+  },
+  {
+   "chunk": "guide-374-0",
+   "entity": "길드스킬",
+   "label": "단계적 해금",
+   "ok": false,
+   "why": "레벨을 올리면 성공 확률이 오른다는 효과일 뿐 앞 단계를 끝내야 열리는 구조가 아님",
+   "from": "홀드아웃 2단계 v3·retype(T-245)"
+  },
+  {
+   "chunk": "guide-374-0",
+   "entity": "성향",
+   "label": "단계적 해금",
+   "ok": false,
+   "why": "손재주 레벨을 올리면 성공 확률이 오른다는 효과일 뿐 해금 구조가 아님",
+   "from": "홀드아웃 2단계 v3·retype(T-245)"
+  },
+  {
+   "chunk": "guide-379-0",
+   "entity": "제작",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 2단계 v3·retype(T-245)"
   }
  ]
 }

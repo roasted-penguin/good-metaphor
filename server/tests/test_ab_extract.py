@@ -413,13 +413,13 @@ def test_tag_labels_fixture_is_well_formed(vocab):
     tune = {c["id"] for c in json.loads(ab.FIXTURE.read_text(encoding="utf-8"))["chunks"]}
     hold = {c["id"] for c in json.loads(ab.HOLDOUT_FIXTURE.read_text(encoding="utf-8"))["chunks"]}
     labels = data["labels"]
-    assert len(labels) == 193 and sum(x["ok"] for x in labels) == 109
+    assert len(labels) == 203 and sum(x["ok"] for x in labels) == 115
     assert all(x["chunk"] in tune | hold and x["label"] in vocab and isinstance(x["ok"], bool) for x in labels)
     assert {x["from"] for x in labels} == {"2단계 v1", "2단계 v2", "1단계(한 번 추출)", "1단계(2단계 실행)",
                                           "홀드아웃 2단계 v2(T-238)", "고정본 2단계 wide(T-240)", "홀드아웃 2단계 wide(T-240)",
-                                          "고정본 1단계 v3(T-242)", "홀드아웃 1단계 v3(T-242)", "고정본 2단계 v3·retype(T-245)"}
+                                          "고정본 1단계 v3(T-242)", "홀드아웃 1단계 v3(T-242)", "고정본 2단계 v3·retype(T-245)", "홀드아웃 2단계 v3·retype(T-245)"}
     held = [x for x in labels if x["chunk"] in hold]
-    assert len(held) == 75 and all(x["from"].startswith("홀드아웃") for x in held)
+    assert len(held) == 85 and all(x["from"].startswith("홀드아웃") for x in held)
     assert all(x["chunk"] in tune for x in labels if x["from"] == "고정본 2단계 wide(T-240)")
     assert len(ab.load_tag_labels()) == len(labels)  # 같은 (청크, 개념, 태그)는 한 번
     assert all(x.get("why") for x in labels if not x["ok"])  # 틀린 것엔 이유
