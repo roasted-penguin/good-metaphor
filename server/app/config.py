@@ -48,6 +48,12 @@ DEFAULT_EXTRACT_STEP1_TAGS = "verify-all"
 # 확인 호출 프롬프트 판본(T-238). app.extract.TAG_VERIFY_VARIANTS·DEFAULT_TAG_VERIFY와 같아야 한다(테스트가 확인)
 EXTRACT_VERIFY_PROMPTS = ("v1", "v2", "v3")
 DEFAULT_EXTRACT_VERIFY_PROMPT = "v2"
+# 재현율 선택지(T-240). app.extract.TAG_LINK_TYPE_MODES·SUBJECT_MATCH_MODES와 같아야 한다(테스트가 확인)
+EXTRACT_TAG_TYPES = ("system", "wide")
+DEFAULT_EXTRACT_TAG_TYPES = "system"
+EXTRACT_SUBJECT_MATCHES = ("contain", "strict")
+DEFAULT_EXTRACT_SUBJECT_MATCH = "contain"
+DEFAULT_EXTRACT_VERIFY_AGREE = False
 # 서버 순위(T-183). context = LightRAG 맥락 순서(T-142까지), score = 브라우저와 같은 점수식으로 다시 매김(app/rescore.py).
 # 2026-12-09 측정(맥 Ollama bge-m3)에서 score가 평가셋 13 → 26/44, 홀드아웃 11 → 19/39라 기본은 score(되돌리려면 context)
 RANK_MODES = ("context", "score")
@@ -189,6 +195,12 @@ class Settings:
     extract_step1_tags: str = DEFAULT_EXTRACT_STEP1_TAGS
     # v1 | v2(T-238). verify·verify-all의 확인 호출 프롬프트
     extract_verify_prompt: str = DEFAULT_EXTRACT_VERIFY_PROMPT
+    # system | wide(T-240). 2단계로 물을 개념 범위(wide = 규칙처럼 쓰인 아이템·지역·재화도)
+    extract_tag_types: str = DEFAULT_EXTRACT_TAG_TYPES
+    # contain | strict(T-240). 2단계 답·확인 답의 subject 맞추기
+    extract_subject_match: str = DEFAULT_EXTRACT_SUBJECT_MATCH
+    # verify-all에서 1단계 관계와 2단계 연결이 같은 짝은 확인 호출 없이 남김(T-240)
+    extract_verify_agree: bool = DEFAULT_EXTRACT_VERIFY_AGREE
     # 워커가 도는 워크스페이스들. 비우면 (workspace,)
     extract_workspaces: tuple[str, ...] = ()
     # 서버 순위(T-183)
@@ -213,6 +225,10 @@ class Settings:
             raise ValueError(f"EXTRACT_STEP1_TAGS는 keep·verify·drop·verify-all만 돼요: {self.extract_step1_tags!r}")
         if self.extract_verify_prompt not in EXTRACT_VERIFY_PROMPTS:
             raise ValueError(f"EXTRACT_VERIFY_PROMPT는 v1·v2·v3만 돼요: {self.extract_verify_prompt!r}")
+        if self.extract_tag_types not in EXTRACT_TAG_TYPES:
+            raise ValueError(f"EXTRACT_TAG_TYPES는 system 또는 wide만 돼요: {self.extract_tag_types!r}")
+        if self.extract_subject_match not in EXTRACT_SUBJECT_MATCHES:
+            raise ValueError(f"EXTRACT_SUBJECT_MATCH는 contain 또는 strict만 돼요: {self.extract_subject_match!r}")
         if self.rank_mode not in RANK_MODES:
             raise ValueError(f"RANK_MODE는 context 또는 score만 돼요: {self.rank_mode!r}")
         if self.query_mode not in QUERY_MODES:
@@ -269,6 +285,10 @@ class Settings:
             extract_tag_prompt=(env.get("EXTRACT_TAG_PROMPT") or DEFAULT_EXTRACT_TAG_PROMPT).strip().lower(),
             extract_step1_tags=(env.get("EXTRACT_STEP1_TAGS") or DEFAULT_EXTRACT_STEP1_TAGS).strip().lower(),
             extract_verify_prompt=(env.get("EXTRACT_VERIFY_PROMPT") or DEFAULT_EXTRACT_VERIFY_PROMPT).strip().lower(),
+            extract_tag_types=(env.get("EXTRACT_TAG_TYPES") or DEFAULT_EXTRACT_TAG_TYPES).strip().lower(),
+            extract_subject_match=(env.get("EXTRACT_SUBJECT_MATCH") or DEFAULT_EXTRACT_SUBJECT_MATCH).strip().lower(),
+            extract_verify_agree=(_parse_bool(env.get("EXTRACT_VERIFY_AGREE")) if env.get("EXTRACT_VERIFY_AGREE")
+                                  else DEFAULT_EXTRACT_VERIFY_AGREE),
             extract_workspaces=_parse_origins(env.get("EXTRACT_WORKSPACES")),
             rank_mode=(env.get("RANK_MODE") or DEFAULT_RANK_MODE).strip().lower(),
             query_mode=(env.get("QUERY_MODE") or DEFAULT_QUERY_MODE).strip().lower(),
