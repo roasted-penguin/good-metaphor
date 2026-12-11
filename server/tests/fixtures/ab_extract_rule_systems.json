@@ -1,0 +1,630 @@
+{
+ "note": "T-242. 추출 결과·손 판정(ab_extract_tag_labels.json)·EVAL_LOG 수치를 보기 전에, 청크 원문과 태그 목록(tags.json)만 읽고 손으로 표시했다(2026-12-12, 블라인드). 이 파일을 먼저 커밋한 뒤 결과와 대조한다.",
+ "labeledAt": "2026-12-12",
+ "blind": true,
+ "criteria": "청크 글이 규칙·작동 방식을 직접 말하고, 그 규칙이 통제 태그 하나 이상의 구조(설명)와 맞는 게임시스템만 적는다. 이름만 나열되거나(보상표, 목록) 수치 변경만 있고 규칙을 말하지 않으면 적지 않는다. 태그는 글이 말한 규칙이 그 태그 설명과 맞을 때만 단다. evidence는 우리 말로 줄인 근거, '약함'은 경계 사례.",
+ "matching": "추출된 게임시스템 이름과 표시한 시스템은 같은 청크 안에서만 맞춘다. 공백을 지우고 소문자로 바꾼 뒤, 추출 이름이 표시 이름이나 aliases 중 하나와 같거나 한쪽이 다른 쪽을 포함하면 같은 시스템이다. 한 추출 이름이 여러 표시와 맞으면 모두와 맞은 것으로 본다.",
+ "fixture": [
+  {
+   "chunkId": "guide-377-0",
+   "system": "레벨 차이 보정",
+   "aliases": [
+    "레벨 차이",
+    "레벨별 데미지",
+    "레벨별 경험치"
+   ],
+   "tags": [
+    "threshold_req"
+   ],
+   "evidence": "캐릭터 레벨이 몬스터보다 낮을수록 데미지·경험치가 깎임"
+  },
+  {
+   "chunkId": "guide-377-0",
+   "system": "하이퍼 스킬",
+   "aliases": [],
+   "tags": [
+    "threshold_req"
+   ],
+   "evidence": "140레벨을 넘어야 익힐 수 있음"
+  },
+  {
+   "chunkId": "guide-387-0",
+   "system": "파티",
+   "aliases": [
+    "파티 생성",
+    "파티장"
+   ],
+   "tags": [
+    "threshold_req"
+   ],
+   "evidence": "레벨 10 이상이어야 파티를 만들 수 있음"
+  },
+  {
+   "chunkId": "guide-394-0",
+   "system": "메이플 옥션",
+   "aliases": [
+    "옥션",
+    "경매장",
+    "일괄 구매"
+   ],
+   "tags": [
+    "market_price"
+   ],
+   "evidence": "판매자가 정한 값으로 올리고 싼 물건부터 팔림(약함: 수요·공급이 값을 움직인다고는 안 씀)"
+  },
+  {
+   "chunkId": "guide-396-0",
+   "system": "아케인심볼",
+   "aliases": [
+    "아케인 심볼",
+    "아케인포스",
+    "심볼"
+   ],
+   "tags": [
+    "daily_accumulation",
+    "progression_gate"
+   ],
+   "evidence": "일일 퀘스트로 모아 흡수시켜 키우고, 지역 스토리를 끝내야 그 지역 심볼을 고를 수 있음"
+  },
+  {
+   "chunkId": "guide-396-0",
+   "system": "아케인리버 일일 퀘스트",
+   "aliases": [
+    "일일 퀘스트",
+    "심볼 일일 퀘스트"
+   ],
+   "tags": [
+    "periodic_cap",
+    "progression_gate"
+   ],
+   "evidence": "경험치는 지역별로 하루 한 번, 상위 지역 스토리를 끝내야 하위 지역 일일 퀘스트 단축"
+  },
+  {
+   "chunkId": "guide-397-0",
+   "system": "메소마켓",
+   "aliases": [
+    "메소 마켓"
+   ],
+   "tags": [
+    "periodic_cap",
+    "threshold_req"
+   ],
+   "evidence": "하루 100회까지 거래, 레벨 61 이상만"
+  },
+  {
+   "chunkId": "guide-405-0",
+   "system": "HEXA 매트릭스",
+   "aliases": [
+    "6차 스킬",
+    "HEXA 코어",
+    "헥사 매트릭스",
+    "6차 전직"
+   ],
+   "tags": [
+    "progression_gate"
+   ],
+   "evidence": "6차 전직을 해야 쓸 수 있음"
+  },
+  {
+   "chunkId": "guide-407-0",
+   "system": "메이플 유니온",
+   "aliases": [
+    "유니온",
+    "유니온 공격대",
+    "공격대"
+   ],
+   "tags": [
+    "threshold_req",
+    "shared_bonus"
+   ],
+   "evidence": "캐릭터 레벨 합 500 등 조건을 넘어야 시작, 여러 캐릭터의 레벨이 포인트와 효과로 이어짐"
+  },
+  {
+   "chunkId": "guide-407-0",
+   "system": "유니온 스탯",
+   "aliases": [
+    "확장 스탯",
+    "유니온 등급"
+   ],
+   "tags": [
+    "progression_gate"
+   ],
+   "evidence": "유니온 레벨이 올라야 확장 스탯과 그 최대 레벨이 열림"
+  },
+  {
+   "chunkId": "guide-412-0",
+   "system": "스타포스",
+   "aliases": [
+    "스타포스 강화",
+    "파괴 방지"
+   ],
+   "tags": [
+    "prob_upgrade",
+    "loss_risk"
+   ],
+   "evidence": "메소를 내고 확률로 별을 얻으며 단계가 오를수록 성공률이 내려가고, 15성부터 실패 시 파괴될 수 있음"
+  },
+  {
+   "chunkId": "guide-413-0",
+   "system": "잠재능력",
+   "aliases": [
+    "잠재능력 재설정",
+    "에디셔널 잠재능력",
+    "큐브",
+    "잠재능력 등급"
+   ],
+   "tags": [
+    "random_reroll",
+    "prob_upgrade"
+   ],
+   "evidence": "메소를 내고 옵션을 다시 뽑으며 일정 확률로 등급이 오름"
+  },
+  {
+   "chunkId": "guide-414-0",
+   "system": "장비 전승",
+   "aliases": [
+    "전승"
+   ],
+   "tags": [
+    "threshold_req"
+   ],
+   "evidence": "레벨 40 이상, 스타포스 1성 이상인 장비만 전승 가능"
+  },
+  {
+   "chunkId": "guide-418-0",
+   "system": "익스트림 골드",
+   "aliases": [
+    "익스트림 레드",
+    "익스트림 블루",
+    "익스트림 그린",
+    "익스트림"
+   ],
+   "tags": [
+    "temporary_multiplier"
+   ],
+   "evidence": "30분 동안 경험치·공격력 등이 늘어남"
+  },
+  {
+   "chunkId": "guide-418-0",
+   "system": "혼돈의 주문서",
+   "aliases": [
+    "긍정의 혼돈 주문서"
+   ],
+   "tags": [
+    "random_reroll"
+   ],
+   "evidence": "확률에 따라 옵션들이 오르거나 내려감"
+  },
+  {
+   "chunkId": "guide-418-0",
+   "system": "환생의 불꽃",
+   "aliases": [
+    "추가옵션",
+    "추가 옵션"
+   ],
+   "tags": [
+    "random_reroll"
+   ],
+   "evidence": "추가옵션을 다시 정함"
+  },
+  {
+   "chunkId": "guide-418-0",
+   "system": "업그레이드 가능 횟수",
+   "aliases": [
+    "순백의 주문서",
+    "황금 망치",
+    "주문서 강화"
+   ],
+   "tags": [
+    "limited_attempts"
+   ],
+   "evidence": "강화 실패로 횟수가 줄고 복구·증가 아이템이 따로 있음"
+  },
+  {
+   "chunkId": "guide-456-0",
+   "system": "버닝 필드",
+   "aliases": [
+    "버닝필드"
+   ],
+   "tags": [
+    "temporary_multiplier"
+   ],
+   "evidence": "사람이 안 온 사냥터일수록 추가 경험치가 붙고 사냥이 이어지면 줄어듦"
+  },
+  {
+   "chunkId": "guide-458-0",
+   "system": "주간 보스",
+   "aliases": [
+    "보스",
+    "보스 컨텐츠",
+    "주간 보스 처치 제한"
+   ],
+   "tags": [
+    "periodic_cap"
+   ],
+   "evidence": "캐릭터당 일주일에 12개까지 처치"
+  },
+  {
+   "chunkId": "guide-458-0",
+   "system": "월드 통합 보스 파티",
+   "aliases": [
+    "보스 파티 모집",
+    "월드 통합 보스"
+   ],
+   "tags": [
+    "threshold_req"
+   ],
+   "evidence": "200레벨 이상만 모집·신청"
+  },
+  {
+   "chunkId": "guide-463-0",
+   "system": "몬스터파크",
+   "aliases": [
+    "몬스터 파크"
+   ],
+   "tags": [
+    "threshold_req",
+    "progression_gate",
+    "periodic_cap"
+   ],
+   "evidence": "던전별 입장 레벨, 선행 퀘스트, 하루 클리어 횟수 제한"
+  },
+  {
+   "chunkId": "patch-746-1",
+   "system": "잠재능력 재설정",
+   "aliases": [
+    "큐브",
+    "에디셔널 큐브",
+    "등급 상승",
+    "등급 상승 보장",
+    "재설정"
+   ],
+   "tags": [
+    "prob_upgrade",
+    "random_reroll"
+   ],
+   "evidence": "재설정할 때마다 확률로 등급이 오르고 정해진 횟수면 보장"
+  },
+  {
+   "chunkId": "patch-746-1",
+   "system": "데일리 기프트",
+   "aliases": [],
+   "tags": [
+    "daily_accumulation"
+   ],
+   "evidence": "출석 일차가 쌓이면 21·28일차 보상"
+  },
+  {
+   "chunkId": "patch-746-1",
+   "system": "에픽 던전 퀵패스",
+   "aliases": [
+    "퀵패스",
+    "에픽 던전"
+   ],
+   "tags": [
+    "progression_gate"
+   ],
+   "evidence": "하이마운틴을 한 번 이상 클리어한 캐릭터만 사용"
+  },
+  {
+   "chunkId": "patch-773-13",
+   "system": "챌린저스 패스",
+   "aliases": [
+    "챌린저스 패스 포인트",
+    "패스"
+   ],
+   "tags": [
+    "periodic_cap",
+    "shared_bonus"
+   ],
+   "evidence": "일주일에 3000점까지, 월드 내 캐릭터가 진행도를 공유"
+  },
+  {
+   "chunkId": "patch-799-1",
+   "system": "흔적 복구",
+   "aliases": [
+    "흔적 아이템"
+   ],
+   "tags": [
+    "escalating_cost"
+   ],
+   "evidence": "복구하려는 스타포스가 높을수록 필요한 장비 개수가 늘어남"
+  },
+  {
+   "chunkId": "patch-799-1",
+   "system": "스타포스",
+   "aliases": [
+    "스타포스 강화",
+    "강화 개편"
+   ],
+   "tags": [
+    "loss_risk"
+   ],
+   "evidence": "강화 중 장비가 파괴될 수 있음"
+  }
+ ],
+ "holdout": [
+  {
+   "chunkId": "guide-374-0",
+   "system": "주문서 강화",
+   "aliases": [
+    "주문서",
+    "주문의 흔적",
+    "순백의 주문서",
+    "주문서 강화 횟수"
+   ],
+   "tags": [
+    "limited_attempts",
+    "prob_upgrade",
+    "risk_reward_tradeoff"
+   ],
+   "evidence": "남은 횟수 안에서만, 실패해도 차감, 성공률이 낮은 주문서일수록 좋은 옵션"
+  },
+  {
+   "chunkId": "guide-374-0",
+   "system": "주문의 흔적 피버 타임",
+   "aliases": [
+    "피버 타임"
+   ],
+   "tags": [
+    "temporary_multiplier"
+   ],
+   "evidence": "금~일요일 동안 성공 확률이 오름"
+  },
+  {
+   "chunkId": "guide-379-0",
+   "system": "전문기술",
+   "aliases": [
+    "채집",
+    "제작",
+    "장비 제작",
+    "연금술"
+   ],
+   "tags": [
+    "threshold_req",
+    "progression_gate"
+   ],
+   "evidence": "100레벨 이상, 채광을 배워야 장비 제작을 배울 수 있음"
+  },
+  {
+   "chunkId": "guide-386-0",
+   "system": "하이퍼 스탯",
+   "aliases": [],
+   "tags": [
+    "threshold_req"
+   ],
+   "evidence": "140레벨을 넘어야 습득"
+  },
+  {
+   "chunkId": "guide-389-0",
+   "system": "길드",
+   "aliases": [
+    "길드 생성",
+    "계정 그룹",
+    "길드 시스템"
+   ],
+   "tags": [
+    "threshold_req",
+    "shared_bonus"
+   ],
+   "evidence": "101레벨 이상만 생성, 계정 그룹 캐릭터들이 길드 혜택을 함께 씀"
+  },
+  {
+   "chunkId": "guide-392-0",
+   "system": "어빌리티",
+   "aliases": [
+    "어빌리티 재설정",
+    "명성치"
+   ],
+   "tags": [
+    "random_reroll",
+    "escalating_cost",
+    "threshold_req"
+   ],
+   "evidence": "명성치로 옵션을 다시 뽑고, 등급이 높거나 고정이 많을수록 필요 명성치가 커지며, 50레벨에 열림"
+  },
+  {
+   "chunkId": "guide-404-0",
+   "system": "V 매트릭스",
+   "aliases": [
+    "5차 스킬",
+    "V 코어",
+    "V매트릭스",
+    "5차 전직"
+   ],
+   "tags": [
+    "progression_gate"
+   ],
+   "evidence": "5차 전직을 마쳐야 쓸 수 있음"
+  },
+  {
+   "chunkId": "guide-408-0",
+   "system": "유니온 아티팩트",
+   "aliases": [
+    "아티팩트",
+    "아티팩트 크리스탈"
+   ],
+   "tags": [
+    "shared_bonus",
+    "progression_gate"
+   ],
+   "evidence": "크리스탈 능력치가 월드 내 모든 캐릭터에 적용, 아티팩트 레벨이 오르면 크리스탈이 더 열림"
+  },
+  {
+   "chunkId": "guide-411-0",
+   "system": "환생의 불꽃",
+   "aliases": [
+    "추가 옵션",
+    "추가옵션",
+    "검은 환생의 불꽃",
+    "타오르는 환생의 불꽃"
+   ],
+   "tags": [
+    "random_reroll"
+   ],
+   "evidence": "추가 옵션을 확률로 다시 정함"
+  },
+  {
+   "chunkId": "guide-411-0",
+   "system": "카르마의 가위",
+   "aliases": [
+    "가위 사용 가능 횟수",
+    "가위"
+   ],
+   "tags": [
+    "limited_attempts"
+   ],
+   "evidence": "가위 사용 횟수를 다 쓰면 더는 거래 불가"
+  },
+  {
+   "chunkId": "guide-416-0",
+   "system": "소울 인챈터",
+   "aliases": [
+    "소울웨폰",
+    "소울 웨폰"
+   ],
+   "tags": [
+    "prob_upgrade"
+   ],
+   "evidence": "인챈터별 성공 확률에 따라 무기가 소울웨폰으로 바뀜(약함: 성공이 쌓이는 구조는 아님)"
+  },
+  {
+   "chunkId": "guide-425-0",
+   "system": "MVP",
+   "aliases": [
+    "MVP 멤버십",
+    "MVP 등급"
+   ],
+   "tags": [
+    "threshold_req"
+   ],
+   "evidence": "최근 13주 구매 금액이 기준을 넘어야 등급"
+  },
+  {
+   "chunkId": "guide-448-0",
+   "system": "데일리 기프트",
+   "aliases": [],
+   "tags": [
+    "daily_accumulation",
+    "periodic_cap",
+    "threshold_req"
+   ],
+   "evidence": "하루 한 번, 300마리 이상 사냥해야 수령, 일차별 보상"
+  },
+  {
+   "chunkId": "guide-454-0",
+   "system": "룬",
+   "aliases": [
+    "룬 해방"
+   ],
+   "tags": [
+    "temporary_multiplier",
+    "cooldown",
+    "threshold_req"
+   ],
+   "evidence": "180초 동안 경험치 추가, 해방 뒤 15분 쿨타임, 20레벨 높은 사냥터 룬은 불가"
+  },
+  {
+   "chunkId": "guide-462-0",
+   "system": "파티퀘스트",
+   "aliases": [
+    "파티 퀘스트"
+   ],
+   "tags": [
+    "threshold_req",
+    "periodic_cap"
+   ],
+   "evidence": "60레벨 이상, 하루 5회"
+  },
+  {
+   "chunkId": "guide-464-0",
+   "system": "더 시드",
+   "aliases": [
+    "시드",
+    "슬롯 확장",
+    "시드 포인트"
+   ],
+   "tags": [
+    "escalating_cost",
+    "progression_gate",
+    "threshold_req"
+   ],
+   "evidence": "슬롯 번호가 오를수록 시드 포인트가 크게 늘고, 특정 층에 도달해야 열리며, 200레벨·5차 전직"
+  },
+  {
+   "chunkId": "guide-465-0",
+   "system": "아케인리버 스페셜 컨텐츠",
+   "aliases": [
+    "스페셜 컨텐츠"
+   ],
+   "tags": [
+    "progression_gate"
+   ],
+   "evidence": "지역 스토리 퀘스트를 끝내야 진행"
+  },
+  {
+   "chunkId": "guide-465-0",
+   "system": "에르다 스펙트럼",
+   "aliases": [],
+   "tags": [
+    "periodic_cap",
+    "threshold_req"
+   ],
+   "evidence": "일주일에 1회, 200레벨 이상"
+  },
+  {
+   "chunkId": "guide-467-0",
+   "system": "몬스터 컬렉션",
+   "aliases": [
+    "탐험",
+    "컬렉션"
+   ],
+   "tags": [
+    "shared_bonus",
+    "periodic_cap"
+   ],
+   "evidence": "월드 내 캐릭터가 수집 정보를 공유, 탐험 보상은 하루 10회"
+  },
+  {
+   "chunkId": "guide-468-0",
+   "system": "무릉도장",
+   "aliases": [
+    "무릉"
+   ],
+   "tags": [
+    "threshold_req",
+    "periodic_cap"
+   ],
+   "evidence": "105레벨 이상, 하루 3번"
+  },
+  {
+   "chunkId": "guide-469-0",
+   "system": "고스트파크",
+   "aliases": [
+    "부적",
+    "부적 강화 강도"
+   ],
+   "tags": [
+    "risk_reward_tradeoff",
+    "threshold_req",
+    "periodic_cap"
+   ],
+   "evidence": "부적 강도를 높이면 방해요소가 붙는 대신 경험치가 늘고, 125레벨·하루 5회"
+  },
+  {
+   "chunkId": "guide-470-0",
+   "system": "에픽 던전",
+   "aliases": [
+    "하이마운틴",
+    "앵글러 컴퍼니",
+    "악몽선경"
+   ],
+   "tags": [
+    "progression_gate",
+    "threshold_req",
+    "periodic_cap"
+   ],
+   "evidence": "앞 던전 스토리를 끝내야 다음 던전, 260레벨 이상, 매주 3회"
+  }
+ ]
+}

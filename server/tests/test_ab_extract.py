@@ -408,17 +408,18 @@ def test_apply_steps_tag_prompt_v2_checks_subject_and_lists_links(vocab, graph):
 
 
 def test_tag_labels_fixture_is_well_formed(vocab):
-    """손 판정 파일(T-236, T-238 홀드아웃, T-240 wide 연결 더함): 청크는 고정본·홀드아웃에, 라벨은 통제 어휘에, 같은 (청크, 개념, 태그)는 한 번."""
+    """손 판정 파일(T-236, T-238 홀드아웃, T-240 wide 연결, T-242 1단계 v3 연결 더함): 청크는 고정본·홀드아웃에, 라벨은 통제 어휘에, 같은 (청크, 개념, 태그)는 한 번."""
     data = json.loads(ab.TAG_LABELS.read_text(encoding="utf-8"))
     tune = {c["id"] for c in json.loads(ab.FIXTURE.read_text(encoding="utf-8"))["chunks"]}
     hold = {c["id"] for c in json.loads(ab.HOLDOUT_FIXTURE.read_text(encoding="utf-8"))["chunks"]}
     labels = data["labels"]
-    assert len(labels) == 173 and sum(x["ok"] for x in labels) == 99
+    assert len(labels) == 187 and sum(x["ok"] for x in labels) == 109
     assert all(x["chunk"] in tune | hold and x["label"] in vocab and isinstance(x["ok"], bool) for x in labels)
     assert {x["from"] for x in labels} == {"2단계 v1", "2단계 v2", "1단계(한 번 추출)", "1단계(2단계 실행)",
-                                          "홀드아웃 2단계 v2(T-238)", "고정본 2단계 wide(T-240)", "홀드아웃 2단계 wide(T-240)"}
+                                          "홀드아웃 2단계 v2(T-238)", "고정본 2단계 wide(T-240)", "홀드아웃 2단계 wide(T-240)",
+                                          "고정본 1단계 v3(T-242)", "홀드아웃 1단계 v3(T-242)"}
     held = [x for x in labels if x["chunk"] in hold]
-    assert len(held) == 66 and all(x["from"].startswith("홀드아웃 2단계") for x in held)
+    assert len(held) == 75 and all(x["from"].startswith("홀드아웃") for x in held)
     assert all(x["chunk"] in tune for x in labels if x["from"] == "고정본 2단계 wide(T-240)")
     assert len(ab.load_tag_labels()) == len(labels)  # 같은 (청크, 개념, 태그)는 한 번
     assert all(x.get("why") for x in labels if not x["ok"])  # 틀린 것엔 이유
@@ -814,3 +815,75 @@ def test_main_rejects_unknown_tag_types_and_subject_match(tmp_path):
         ab.main(["--tag-types", "all", "--out", str(tmp_path)])
     with pytest.raises(SystemExit):
         ab.main(["--report-only", "--subject-match", "loose", "--out", str(tmp_path)])
+
+
+# --- 관문 분모: 규칙을 말하는 게임시스템 손 표시(T-242) ---
+
+def _rules(*entries):
+    return [{"system": s, "names": {ab._rule_key(n) for n in [s, *aliases]}, "tags": {ab._flat(t) for t in tags}}
+            for s, aliases, tags in entries]
+
+
+def test_rule_matches_by_name_or_alias_containment():
+    e = _rules(("메소마켓", ["메소 마켓"], ["기간당 한도"]))[0]
+    assert ab.rule_matches("메소마켓", e) and ab.rule_matches("메소 마켓 거래", e)
+    assert ab.rule_matches("마켓", e)  # 한쪽이 다른 쪽을 포함(표시 파일 matching 그대로)
+    assert not ab.rule_matches("메이플 옥션", e) and not ab.rule_matches("", e)
+
+
+def test_rule_metrics_counts_correct_and_pair_recall():
+    rules = _rules(("스타포스", ["스타포스 강화"], ["확률형 강화", "보유 자산 손실 위험"]),
+                   ("버닝 필드", [], ["한시적 배율 효과"]),
+                   ("파티", [], ["최소 요구 조건"]))
+    pairs = [("스타포스 강화", "확률형 강화"), ("버닝 필드", "기간당 한도")]
+    judged = {pairs[0]: True, pairs[1]: False}
+    m = ab.rule_metrics(pairs, judged, rules, ["스타포스 강화", "버닝 필드", "레벨"])
+    assert m["ruleSystems"] == 3 and m["ruleMatched"] == 2 and m["ruleCorrect"] == 1
+    assert m["rulePairs"] == 4 and m["rulePairHits"] == 1
+    assert m["ruleHits"] == [["스타포스", ["확률형강화"]]]
+
+
+def test_load_rule_systems_maps_tag_ids_and_merges_sets(tmp_path):
+    p = tmp_path / "r.json"
+    p.write_text(json.dumps({"fixture": [{"chunkId": "a", "system": "메소마켓", "aliases": ["메소 마켓"], "tags": ["periodic_cap"]}],
+                             "holdout": [{"chunkId": "b", "system": "룬", "aliases": [], "tags": ["cooldown"]}]},
+                            ensure_ascii=False), encoding="utf-8")
+    graph = {"tags": [{"id": "periodic_cap", "label": "기간당 한도"}, {"id": "cooldown", "label": "재사용 대기"}]}
+    r = ab.load_rule_systems(p, graph)
+    assert set(r) == {"a", "b"} and r["a"][0]["tags"] == {"기간당한도"} and r["a"][0]["names"] == {"메소마켓"}
+    assert ab.load_rule_systems(tmp_path / "없음.json") == {}
+
+
+def test_rule_systems_fixture_is_well_formed():
+    """손 표시 파일(T-242): 블라인드 표시라는 머리말, 청크는 고정본·홀드아웃에 있고 태그는 통제 어휘 id."""
+    data = json.loads(ab.RULE_SYSTEMS.read_text(encoding="utf-8"))
+    assert data["blind"] is True and "matching" in data and "criteria" in data
+    tag_ids = {t["id"] for t in json.loads((ab.SERVER_DIR.parent / "extension" / "data" / "common" / "tags.json")
+                                          .read_text(encoding="utf-8"))["tags"]}
+    for key, fx in (("fixture", ab.FIXTURE), ("holdout", ab.HOLDOUT_FIXTURE)):
+        chunks = {c["id"] for c in json.loads(fx.read_text(encoding="utf-8"))["chunks"]}
+        assert data[key] and all(x["chunkId"] in chunks and x["tags"] and set(x["tags"]) <= tag_ids for x in data[key])
+
+
+def test_gate_with_rule_denominator():
+    """--gate-denominator rule: 맞는 연결률·청크를 손 표시 기준으로. 문턱 70%·80%와 정밀도 조건은 같다."""
+    base = ab.summarize([_row(10, 3, correct_sys=3)] * 20)  # 뽑은 시스템 기준 30%
+    assert ab.gate_misses(base) == ["맞는 연결"]
+    rows = [_row(10, 3, correct_sys=3) for _ in range(20)]
+    rows = [{**r, "metrics": {**r["metrics"], "ruleSystems": 2, "ruleCorrect": 2 if i < 14 else 1}}
+            for i, r in enumerate(rows)]
+    s = ab.summarize(rows)
+    assert s["ruleSystems"] == 40 and s["ruleCorrect"] == 34 and s["ruleLinkRate"] == pytest.approx(0.85)
+    assert s["ruleChunks"] == 20 and s["ruleChunkRate"] == 1.0
+    assert ab.passes(s, "rule") and not ab.passes(s, "system")
+    # 정밀도는 분모와 상관없이 관문
+    bad = ab.summarize([{**r, "metrics": {**r["metrics"], "pairBad": 5}} for r in rows])
+    assert ab.gate_misses(bad, "rule") == ["정밀도"]
+    # 표시 시스템이 없는 청크는 규칙 청크 분모에서 빠진다
+    rows2 = [{**r, "metrics": {**r["metrics"], "ruleSystems": 0, "ruleCorrect": 0}} if i < 5 else r
+             for i, r in enumerate(rows)]
+    s2 = ab.summarize(rows2)
+    assert s2["ruleChunks"] == 15 and s2["ruleChunkRate"] == 1.0
+    with pytest.raises(ValueError):
+        ab.gate_misses(s, "없음")
+    assert ab.choose_default({"a": s, "b": base}, "rule") == "a" and ab.choose_default({"a": s, "b": base}) is None

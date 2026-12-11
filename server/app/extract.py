@@ -30,7 +30,8 @@ EXTRACTION_LANGUAGE = "Korean"
 
 # 추출 프롬프트 판본(T-209). v1 = T-412 그대로(운영 기본), v2 = "태그는 관계로" 규칙 + 예시 4개.
 # v2는 맥 밤 시간창 A/B(tools.ab_extract --prompt v2)로 잰 뒤에만 기본값으로 올린다.
-PROMPT_VARIANTS = ("v1", "v2")
+# v3(T-242) = v1 + 게임시스템 기준: 입력이 규칙을 말하는 것만 게임시스템으로 뽑는다(하네스 스위치, 운영 기본 아님).
+PROMPT_VARIANTS = ("v1", "v2", "v3")
 DEFAULT_PROMPT = "v1"
 
 _ENTITY_TYPE_DESC = {
@@ -65,10 +66,26 @@ _LINK_RULES_V2 = [
 ]
 
 
+# v3 게임시스템 기준(T-242). T-240까지 고정본 게임시스템 52개 중 맞는 연결이 판정된 것은 23개뿐이었고, 나머지는
+# 목차·행사 목록·보상표에 이름만 나오거나 UI 항목이었다. 규칙을 말하는 것만 게임시스템으로 세게 하고, 규칙을 말하는
+# 아이템(효과 시간·확률·횟수)은 게임시스템으로 올려 2단계 태그 연결이 묻게 한다.
+_SYSTEM_DESC_V3 = "입력이 그 규칙·작동 방식을 직접 말하는 강화·성장·전투 같은 게임 규칙이나 콘텐츠"
+_SYSTEM_RULES_V3 = [
+    "",
+    "[게임시스템 기준] 게임시스템은 입력이 그 규칙·작동 방식(참여 조건, 횟수·기간 한도, 확률, 비용, 해금, 시간, 공유 등)을 "
+    "직접 말하는 것만 뽑는다.",
+    "- 이름만 나오거나 목차·보상표·행사 목록·바로가기 안내에만 나오는 것은 게임시스템으로 뽑지 않는다.",
+    "- UI 버튼·단축키·설정 항목 이름은 게임시스템으로 뽑지 않는다.",
+    "- 아이템·소모품이라도 입력이 그 쓰임의 규칙(효과 시간, 성공 확률, 남은 횟수 등)을 말하면 게임시스템으로 뽑는다.",
+]
+
+
 def _entity_types_guidance(graph: Mapping[str, Any], prompt: str = DEFAULT_PROMPT) -> str:
+    desc = {**_ENTITY_TYPE_DESC, **({"게임시스템": _SYSTEM_DESC_V3} if prompt == "v3" else {})}
     return "\n".join([
         "각 엔티티의 type은 아래 6개 중 하나만 쓴다. 맞는 것이 없으면 그 엔티티는 뽑지 않는다.",
-        *[f"- {t}: {_ENTITY_TYPE_DESC[t]}" for t in ENTITY_TYPES],
+        *[f"- {t}: {desc[t]}" for t in ENTITY_TYPES],
+        *(_SYSTEM_RULES_V3 if prompt == "v3" else []),
         "",
         "[통제 어휘] 추상구조 엔티티의 name은 아래 라벨 중 하나를 글자 그대로 쓴다.",
         "목록 밖 추상구조는 만들지 않는다. 맞는 라벨이 없으면 추상구조 엔티티와 그 관계를 빼고 출력한다.",
@@ -86,7 +103,7 @@ def _example(n: int, text: str, entities: list[dict[str, str]], relationships: l
 
 
 def _examples(prompt: str = DEFAULT_PROMPT) -> list[str]:
-    """메이플 가이드 문장 → 엔티티·관계 JSON 예시(v1 2개, v2 4개). 사실은 공통 그래프 facts 안에서만(규칙 2)."""
+    """메이플 가이드 문장 → 엔티티·관계 JSON 예시(v1·v3 2개, v2 4개). 사실은 공통 그래프 facts 안에서만(규칙 2)."""
     return _examples_v2() if prompt == "v2" else _examples_v1()
 
 

@@ -53,6 +53,12 @@ tests/fixtures/ab_extract_tag_labels.json(범위 안 연결 90개 판정)과 대
     .venv/bin/python -m tools.ab_extract --models gemma4:12b --think off --steps two --tag-prompt v2 --step1-tags keep --tag-types wide --reuse-step1
     .venv/bin/python -m tools.ab_extract --models gemma4:12b --think off --steps two --tag-prompt v2 --step1-tags verify-all --verify-prompt v3 --tag-types wide --reuse-step1
 `--fixture`로 다른 청크 고정본(예: tests/fixtures/ab_extract_chunks_holdout.json, 규칙 고를 때 안 본 청크)을 쓴다.
+관문 분모(T-242): 표에는 늘 두 맞는 연결률이 같이 나온다. 하나는 1단계가 뽑은 게임시스템 분모(T-236 관문),
+다른 하나는 규칙을 말하는 게임시스템 손 표시(tests/fixtures/ab_extract_rule_systems.json, 추출 결과를 보기 전에 표시) 분모다.
+`--gate-denominator rule`이면 관문 칸이 손 표시 분모(맞는 연결률 ≥ 70%, 표시 시스템이 있는 청크 중 맞는 연결 청크 ≥ 80%)를 쓴다.
+정밀도 ≥ 80%·파싱 조건은 같다. "표시 짝 재현"은 표시한 (시스템, 태그) 짝 중 이름이 맞는 개념이 그 태그로 이어진 수.
+`--prompt v3`(T-242)는 1단계가 규칙을 말하는 것만 게임시스템으로 뽑는 기준을 더한 v1이다.
+    .venv/bin/python -m tools.ab_extract --report-only --gate-denominator rule [--fixture tests/fixtures/ab_extract_chunks_holdout.json]
 """
 from __future__ import annotations
 
@@ -90,6 +96,10 @@ HOLDOUT_GUIDE_IDS = (374, 379, 386, 389, 392, 404, 408, 411, 416, 425, 436, 448,
 # 2단계 연결 손 판정(T-236): (청크, 개념, 태그) → 입력 글이 그 연결을 뒷받침하는지. 그래프 일치(노드당 태그 1~2개라
 # 글이 맞게 말한 다른 구조도 "불일치"로 센다)보다 정밀도를 바로 보려고 둔다. 판정이 없는 연결은 "미판정"으로 따로 센다.
 TAG_LABELS = SERVER_DIR / "tests" / "fixtures" / "ab_extract_tag_labels.json"
+# 규칙을 말하는 게임시스템 손 표시(T-242): 추출 결과를 보기 전에 청크 원문과 태그 목록만 보고 표시한 (청크, 시스템, 태그).
+# --gate-denominator rule이면 관문의 맞는 연결률 분모를 1단계가 뽑은 게임시스템 대신 이 표시로 바꾼다.
+RULE_SYSTEMS = SERVER_DIR / "tests" / "fixtures" / "ab_extract_rule_systems.json"
+GATE_DENOMINATORS = ("system", "rule")  # system = 1단계가 뽑은 게임시스템(T-236), rule = 손 표시(T-242)
 OUT_DIR = SERVER_DIR.parent / ".tmp" / "ab-extract"
 OLLAMA = "http://127.0.0.1:11434"
 MODELS = ("gemma4:12b", "qwen3.5:9b")
@@ -249,16 +259,67 @@ def graph_tag_pairs(graph: Mapping[str, Any]) -> dict[str, set[str]]:
     return out
 
 
+def _rule_key(name: Any) -> str:
+    return _flat(_norm_name(name)).lower()
+
+
+def rule_matches(name: str, entry: Mapping[str, Any]) -> bool:
+    """추출 개념 이름이 손 표시 시스템(entry: names = 정규화한 이름·별칭)과 같은 시스템인지(T-242, 표시 파일 matching).
+    공백을 지우고 소문자로 바꾼 뒤 같거나 한쪽이 다른 쪽을 포함하면 같다."""
+    n = _rule_key(name)
+    return bool(n) and any(n == c or c in n or n in c for c in entry["names"])
+
+
+def load_rule_systems(path: Path = RULE_SYSTEMS,
+                      graph: Mapping[str, Any] | None = None) -> dict[str, list[dict[str, Any]]]:
+    """손 표시 파일 → {청크: [{system, names(정규화 이름·별칭), tags(정규화 태그 라벨)}]}. 고정본·홀드아웃을 합친다
+    (청크 id가 겹치지 않는다). graph를 주면 태그 id를 라벨로 바꾸고, 없으면 id 그대로 둔다. 파일이 없으면 빈 dict."""
+    if not path.exists():
+        return {}
+    data = json.loads(path.read_text(encoding="utf-8"))
+    label = {t["id"]: t["label"] for t in (graph or {}).get("tags", []) if t.get("id")}
+    out: dict[str, list[dict[str, Any]]] = {}
+    for x in [*data.get("fixture", []), *data.get("holdout", [])]:
+        names = {_rule_key(n) for n in [x["system"], *x.get("aliases", [])]} - {""}
+        tags = {_flat(_norm_name(label.get(t, t))) for t in x["tags"]}
+        out.setdefault(x["chunkId"], []).append({"system": x["system"], "names": names, "tags": tags})
+    return out
+
+
+def rule_metrics(pairs: Iterable[tuple[str, str]], judged: Mapping[tuple[str, str], bool | None],
+                 rules: list[Mapping[str, Any]], game_names: Iterable[str] = ()) -> dict[str, Any]:
+    """손 표시 시스템(rules) 기준 지표(T-242). pairs는 (게임 개념, 태그) 연결, judged는 그 연결의 손 판정.
+    ruleSystems: 표시 시스템 수. ruleMatched: 이름이 맞는 추출 개념이 하나라도 있는 것(연결과 상관없이).
+    ruleCorrect: 이름이 맞는 개념에 손 판정 맞음 연결이 하나라도 있는 것(관문 rule 분모의 분자).
+    rulePairs·rulePairHits: 표시한 (시스템, 태그) 짝 수와, 이름이 맞는 개념이 그 태그로 이어진 짝 수(반대 방향 재현율)."""
+    pairs = list(pairs)
+    names = list(game_names)
+    out = {"ruleSystems": len(rules), "ruleMatched": 0, "ruleCorrect": 0, "rulePairs": 0, "rulePairHits": 0,
+           "ruleHits": []}
+    for e in rules:
+        mine = [(g, t) for g, t in pairs if rule_matches(g, e)]
+        out["ruleMatched"] += any(rule_matches(g, e) for g in names) or bool(mine)
+        out["ruleCorrect"] += any(judged.get(p) is True for p in mine)
+        hit = {_flat(t) for _, t in mine} & e["tags"]
+        out["rulePairs"] += len(e["tags"])
+        out["rulePairHits"] += len(hit)
+        if hit:
+            out["ruleHits"].append([e["system"], sorted(hit)])
+    return out
+
+
 def chunk_metrics(text: str, entities: list[Mapping[str, Any]], relationships: list[Mapping[str, Any]],
                   vocabulary: Iterable[str], seed_labels: Iterable[str] = (),
                   example_names: Iterable[str] = (),
                   known_pairs: Mapping[str, set[str]] | None = None,
-                  labels: Mapping[tuple[str, str, str], bool] | None = None, chunk: str = "") -> dict[str, Any]:
+                  labels: Mapping[tuple[str, str, str], bool] | None = None, chunk: str = "",
+                  rules: list[Mapping[str, Any]] | None = None) -> dict[str, Any]:
     """청크 하나의 추출 결과(파싱 직후 원본) → 지표. 운영과 같이 filter_extraction 뒤 수를 센다.
 
     known_pairs(graph_tag_pairs)를 주면 그래프 일치(graphPairs·graphAgree)도 센다.
     labels(load_tag_labels)와 chunk id를 주면 게임 개념 → 태그 연결마다 손 판정과 대조한다(T-236 관문):
-    pairOk·pairBad·pairUnjudged, 맞는 연결이 있는 게임시스템 수 correctSystems. pairs는 연결 목록(보고·판정 추가용)."""
+    pairOk·pairBad·pairUnjudged, 맞는 연결이 있는 게임시스템 수 correctSystems. pairs는 연결 목록(보고·판정 추가용).
+    rules(load_rule_systems의 그 청크 몫, T-242)를 주면 손 표시 시스템 기준 지표(rule_metrics)도 더한다."""
     vocab = {_norm_name(v) for v in vocabulary}
     allowed_types = {_norm_type(t) for t in ENTITY_TYPES}
     abstract = _norm_type(TAG_ENTITY_TYPE)
@@ -329,6 +390,7 @@ def chunk_metrics(text: str, entities: list[Mapping[str, Any]], relationships: l
         "copiedExamples": copied,
         "ungroundedGame": len(ungrounded),
         "seedNameHits": sorted(n for n in game if n in seeds),
+        **(rule_metrics(pairs, judged, rules, game) if rules is not None else {}),
     }
 
 
@@ -353,6 +415,9 @@ def summarize(rows: list[Mapping[str, Any]]) -> dict[str, Any]:
     correct_sys = sum(x.get("correctSystems", 0) for x in m)
     with_correct = sum(1 for x in m if x.get("correctSystems", 0) > 0 or x.get("pairOk", 0) > 0)
     secs = [r["seconds"] for r in rows if r.get("seconds") is not None]
+    rule_sys, rule_ok = sum(x.get("ruleSystems", 0) for x in m), sum(x.get("ruleCorrect", 0) for x in m)
+    rule_chunks = [x for x in m if x.get("ruleSystems", 0)]
+    rule_pairs = sum(x.get("rulePairs", 0) for x in m)
     return {
         "chunks": n,
         "parseFail": fails,
@@ -378,6 +443,17 @@ def summarize(rows: list[Mapping[str, Any]]) -> dict[str, Any]:
         "correctLinkRate": correct_sys / systems if systems else 0.0,
         "chunksWithCorrectLink": with_correct,
         "correctChunkRate": with_correct / len(m) if m else 0.0,
+        # 손 표시 분모(T-242): 규칙을 말하는 게임시스템 중 맞는 연결이 있는 것, 표시 시스템이 있는 청크 중 맞는 연결이 있는 것
+        "ruleSystems": rule_sys,
+        "ruleMatched": sum(x.get("ruleMatched", 0) for x in m),
+        "ruleCorrect": rule_ok,
+        "ruleLinkRate": rule_ok / rule_sys if rule_sys else 0.0,
+        "ruleChunks": len(rule_chunks),
+        "ruleChunksWithCorrect": sum(1 for x in rule_chunks if x.get("ruleCorrect", 0) > 0),
+        "ruleChunkRate": (sum(1 for x in rule_chunks if x.get("ruleCorrect", 0) > 0) / len(rule_chunks)
+                          if rule_chunks else 0.0),
+        "rulePairs": rule_pairs,
+        "rulePairHits": sum(x.get("rulePairHits", 0) for x in m),
         "jsonModeChunks": sum(1 for r in rows if r.get("jsonMode")),
         "typeOtherRate": total("typeOther") / total("rawEntities") if m and total("rawEntities") else 0.0,
         "typeOutsideRate": total("typeOutside") / total("rawEntities") if m and total("rawEntities") else 0.0,
@@ -391,15 +467,20 @@ def summarize(rows: list[Mapping[str, Any]]) -> dict[str, Any]:
     }
 
 
-def passes(s: Mapping[str, Any]) -> bool:
+def passes(s: Mapping[str, Any], denominator: str = "system") -> bool:
     """L1 관문(T-236 정의, 메인 판정 2026-12-09 "틀린 태그 연결은 없는 연결보다 나쁨"): 파싱 실패 ≤ 5%,
     손 판정 정밀도 ≥ 80%(미판정 연결 0), 맞는 연결률(맞는 연결이 있는 게임시스템) ≥ 70%, 맞는 연결 청크 ≥ 80%.
-    게임시스템 연결률(틀린 연결 포함, T-209 관문)은 참고 지표로 내렸다."""
-    return not gate_misses(s)
+    게임시스템 연결률(틀린 연결 포함, T-209 관문)은 참고 지표로 내렸다.
+    denominator가 rule(T-242)이면 맞는 연결률·청크의 분모를 손 표시(규칙을 말하는 게임시스템, 그런 시스템이 있는 청크)로 바꾼다.
+    문턱(70%·80%)과 정밀도·파싱 조건은 같다."""
+    return not gate_misses(s, denominator)
 
 
-def gate_misses(s: Mapping[str, Any]) -> list[str]:
+def gate_misses(s: Mapping[str, Any], denominator: str = "system") -> list[str]:
     """미달 항목 이름(표·보고용). 통과면 빈 목록."""
+    if denominator not in GATE_DENOMINATORS:
+        raise ValueError(f"관문 분모는 {','.join(GATE_DENOMINATORS)} 중 하나예요: {denominator}")
+    rule = denominator == "rule"
     out = []
     if s["parseFailRate"] > MAX_PARSE_FAIL:
         out.append("파싱")
@@ -407,19 +488,20 @@ def gate_misses(s: Mapping[str, Any]) -> list[str]:
         out.append("미판정")
     elif s["precision"] < MIN_PRECISION:
         out.append("정밀도")
-    if s.get("correctLinkRate", 0.0) < MIN_LINK_RATE:
+    if s.get("ruleLinkRate" if rule else "correctLinkRate", 0.0) < MIN_LINK_RATE:
         out.append("맞는 연결")
-    if s.get("correctChunkRate", 0.0) < MIN_CHUNK_LINK_RATE:
+    if s.get("ruleChunkRate" if rule else "correctChunkRate", 0.0) < MIN_CHUNK_LINK_RATE:
         out.append("청크")
     return out
 
 
-def choose_default(summaries: Mapping[str, Mapping[str, Any]]) -> str | None:
+def choose_default(summaries: Mapping[str, Mapping[str, Any]], denominator: str = "system") -> str | None:
     """관문을 넘는 조합 중 맞는 연결률 높은 순, 같으면 빠른 순. 없으면 None(지금 기본값 유지)."""
-    ok = [(k, s) for k, s in summaries.items() if passes(s)]
+    ok = [(k, s) for k, s in summaries.items() if passes(s, denominator)]
     if not ok:
         return None
-    return sorted(ok, key=lambda kv: (-kv[1]["correctLinkRate"], kv[1]["secondsPerChunk"]))[0][0]
+    rate = "ruleLinkRate" if denominator == "rule" else "correctLinkRate"
+    return sorted(ok, key=lambda kv: (-kv[1][rate], kv[1]["secondsPerChunk"]))[0][0]
 
 
 def pending_chunks(chunks: list[Mapping[str, Any]], rows: Iterable[Mapping[str, Any]], key: str) -> list[Mapping[str, Any]]:
@@ -577,12 +659,17 @@ def verified_pairs(row: Mapping[str, Any], text: str, vocabulary: Iterable[str],
     return out
 
 
-def format_table(summaries: Mapping[str, Mapping[str, Any]], memory: Mapping[str, Mapping[str, Any]] | None = None) -> str:
+def format_table(summaries: Mapping[str, Mapping[str, Any]], memory: Mapping[str, Mapping[str, Any]] | None = None,
+                 denominator: str = "system") -> str:
+    """denominator(T-242)는 관문 칸이 쓰는 분모. 두 분모의 맞는 연결률은 늘 같이 보인다."""
     memory = memory or {}
-    head = ("| 조합 | 파싱 실패 | 엔티티/청크 | 관계/청크 | 손 판정 정밀도(관문, 미판정) | 맞는 연결률(관문) | "
-            "맞는 연결 청크(관문) | 게임시스템 연결률(참고) | 연결 청크(참고) | 전체 연결률(참고) | "
+    rule = denominator == "rule"
+    head = ("| 조합 | 파싱 실패 | 엔티티/청크 | 관계/청크 | 손 판정 정밀도(관문, 미판정) | "
+            f"맞는 연결률(뽑은 게임시스템{', 관문' if not rule else ''}) | 맞는 연결 청크{'(관문)' if not rule else ''} | "
+            f"맞는 연결률(규칙 시스템 손 표시{', 관문' if rule else ''}) | 규칙 청크{'(관문)' if rule else ''} | "
+            "표시 짝 재현 | 게임시스템 연결률(참고) | 연결 청크(참고) | 전체 연결률(참고) | "
             "그래프 일치(참고) | 초/청크(최대) | 최대 메모리 | Other·목록 밖 유형 | 예시 베낌 | JSON 모드 | 관문 |")
-    lines = [head, "| " + " | ".join(["---"] * 17) + " |"]
+    lines = [head, "| " + " | ".join(["---"] * 20) + " |"]
     for k, s in summaries.items():
         mem = memory.get(k) or {}
         gb = lambda b: f"{b / 1e9:.1f}GB" if b else "—"  # noqa: E731
@@ -593,6 +680,9 @@ def format_table(summaries: Mapping[str, Mapping[str, Any]], memory: Mapping[str
             f"{' 미판정 ' + str(s['pairUnjudged']) if s.get('pairUnjudged') else ''} | "
             f"{s.get('correctSystems', 0)}/{s['gameSystems']} ({s.get('correctLinkRate', 0.0):.0%}) | "
             f"{s.get('chunksWithCorrectLink', 0)}/{s['chunks'] - s['parseFail']} ({s.get('correctChunkRate', 0.0):.0%}) | "
+            f"{s.get('ruleCorrect', 0)}/{s.get('ruleSystems', 0)} ({s.get('ruleLinkRate', 0.0):.0%}) | "
+            f"{s.get('ruleChunksWithCorrect', 0)}/{s.get('ruleChunks', 0)} ({s.get('ruleChunkRate', 0.0):.0%}) | "
+            f"{s.get('rulePairHits', 0)}/{s.get('rulePairs', 0)} | "
             f"{s['linkedSystems']}/{s['gameSystems']} ({s['systemLinkRate']:.0%}) | "
             f"{s['chunksWithLink']}/{s['chunks'] - s['parseFail']} ({s['chunkLinkRate']:.0%}) | "
             f"{s['linkedGame']}/{s['gameEntities']} ({s['linkRate']:.0%}) | "
@@ -600,7 +690,7 @@ def format_table(summaries: Mapping[str, Mapping[str, Any]], memory: Mapping[str
             f"ps {gb(mem.get('psSize'))} · RSS {gb(mem.get('rss'))} | "
             f"{s['typeOtherRate']:.0%} · {s['typeOutsideRate']:.0%} | {s['copiedExamples']} | "
             f"{s['jsonModeChunks']}/{s['chunks']} | "
-            f"{'통과' if passes(s) else '미달(' + '·'.join(gate_misses(s)) + ')'} |")
+            f"{'통과' if passes(s, denominator) else '미달(' + '·'.join(gate_misses(s, denominator)) + ')'} |")
     return "\n".join(lines)
 
 
@@ -997,7 +1087,8 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
 
 def report(out_dir: Path, limit: int | None = None,
            threshold: float = TAG_LINK_THRESHOLD, fixture: Path = FIXTURE,
-           subject_mode: str = DEFAULT_SUBJECT_MATCH, agree: bool = False) -> tuple[str, dict, str | None]:
+           subject_mode: str = DEFAULT_SUBJECT_MATCH, agree: bool = False,
+           denominator: str = "system") -> tuple[str, dict, str | None]:
     from app.config import Settings
 
     graph = Settings.from_env().common_graph()
@@ -1006,6 +1097,7 @@ def report(out_dir: Path, limit: int | None = None,
     examples = {p: example_entity_names(p) for p in PROMPT_VARIANTS}
     known = graph_tag_pairs(graph)
     labels = load_tag_labels()
+    rules = load_rule_systems(RULE_SYSTEMS, graph)
     chunks = {c["id"]: c for c in json.loads(Path(fixture).read_text(encoding="utf-8"))["chunks"][:limit]}
     by_combo: dict[str, list[dict]] = {}
     for r in _load_rows(out_dir / "rows.jsonl"):
@@ -1015,7 +1107,7 @@ def report(out_dir: Path, limit: int | None = None,
             text = chunks[r["chunk"]]["text"]
             ents, rels, info = apply_steps(r, text, vocab, graph, threshold, subject_mode, agree)
             r["metrics"] = chunk_metrics(text, ents, rels, vocab, seeds, examples[r.get("prompt") or DEFAULT_PROMPT], known,
-                                         labels, r["chunk"])
+                                         labels, r["chunk"], rules.get(r["chunk"], []))
             if info:
                 r["step2Info"] = info
         by_combo.setdefault(r["combo"], []).append(r)
@@ -1027,14 +1119,14 @@ def report(out_dir: Path, limit: int | None = None,
     mem_path = out_dir / "memory.json"
     memory = json.loads(mem_path.read_text()) if mem_path.exists() else {}
     (out_dir / "summary.json").write_text(json.dumps(summaries, ensure_ascii=False, indent=2))
-    table = format_table(summaries, memory)
+    table = format_table(summaries, memory, denominator)
     two = {k: summarize_steps(by_combo[k], labels) for k in summaries if any(r.get("steps") == "two" for r in by_combo[k])}
     if two:
         table += "\n\n" + format_step_table(two, threshold)
         for k, v in two.items():
             summaries[k]["steps"] = v
         (out_dir / "summary.json").write_text(json.dumps(summaries, ensure_ascii=False, indent=2))
-    return table, summaries, choose_default(summaries)
+    return table, summaries, choose_default(summaries, denominator)
 
 
 def main(argv: list[str] | None = None) -> int:
@@ -1065,6 +1157,9 @@ def main(argv: list[str] | None = None) -> int:
                     help=f"subject 맞추기({','.join(SUBJECT_MATCH_MODES)}, T-240, 표 계산에만 쓴다)")
     ap.add_argument("--agree", default="on" if DEFAULT_VERIFY_AGREE else "off", choices=("on", "off"),
                     help="verify-all에서 1단계 관계와 2단계 연결이 같은 짝은 확인 없이 남긴다(T-240, 운영 기본과 같게 on, 표 계산에만 쓴다)")
+    ap.add_argument("--gate-denominator", default="system", choices=GATE_DENOMINATORS,
+                    help="관문 맞는 연결률의 분모(T-242). system = 1단계가 뽑은 게임시스템, rule = 규칙을 말하는 게임시스템 손 표시"
+                         "(tests/fixtures/ab_extract_rule_systems.json). 표 계산에만 쓴다")
     ap.add_argument("--fixture", default=str(FIXTURE), help="청크 고정본 경로(기본: 규칙 고를 때 쓴 20청크)")
     ap.add_argument("--limit", type=int, default=20)
     ap.add_argument("--full", action="store_true", help="관문 탈락이 확정돼도 끝까지 돌린다(조기 중단 끔)")
@@ -1111,7 +1206,8 @@ def main(argv: list[str] | None = None) -> int:
                fixture=Path(args.fixture), verify_prompt=args.verify_prompt, types=args.tag_types)
     if args.subject_match not in SUBJECT_MATCH_MODES:
         ap.error(f"--subject-match는 {','.join(SUBJECT_MATCH_MODES)} 중에서 골라 주세요: {args.subject_match}")
-    table, _, best = report(out_dir, args.limit, args.tag_threshold, Path(args.fixture), args.subject_match, args.agree == "on")
+    table, _, best = report(out_dir, args.limit, args.tag_threshold, Path(args.fixture), args.subject_match, args.agree == "on",
+                               args.gate_denominator)
     print(table)
     print(f"기본값 후보: {best or '없음(관문을 넘은 조합 없음, 지금 기본값 유지)'}")
     return 0
