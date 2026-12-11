@@ -59,6 +59,10 @@ tests/fixtures/ab_extract_tag_labels.json(범위 안 연결 90개 판정)과 대
 정밀도 ≥ 80%·파싱 조건은 같다. "표시 짝 재현"은 표시한 (시스템, 태그) 짝 중 이름이 맞는 개념이 그 태그로 이어진 수.
 `--prompt v3`(T-242)는 1단계가 규칙을 말하는 것만 게임시스템으로 뽑는 기준을 더한 v1이다.
     .venv/bin/python -m tools.ab_extract --report-only --gate-denominator rule [--fixture tests/fixtures/ab_extract_chunks_holdout.json]
+고정본 재현율(T-245): `--tag-prompt v3`(표 효과 칸·아이템 효과도 그 개념의 규칙)와 `--retype on`(글에 이름이 있는 목록 밖
+추상구조를 게임시스템으로 바꿔 묻기, 조합 키 " retype=on"). `--reuse-step1`이면 통째로 다시 쓸 줄이 없을 때 같은 모델의 아무
+2단계 줄에서 1단계 원본만 다시 쓰고, 확인 판본만 바꾸면 같은 2단계 판본·범위·retype의 다른 확인 줄에서 1·2단계 원본을 다시 쓴다.
+    .venv/bin/python -m tools.ab_extract --models gemma4:12b --think off --steps two --tag-prompt v3 --tag-types wide --retype on --step1-tags verify-all --verify-prompt v3 --reuse-step1 --gate-denominator rule --subject-match strict
 """
 from __future__ import annotations
 
