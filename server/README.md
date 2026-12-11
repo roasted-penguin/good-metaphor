@@ -166,7 +166,7 @@ EXTRACT_OLLAMA_URL=http://<맥 테일넷 주소>:11434 .venv/bin/python -m app.e
 | `EXTRACT_STEP1_TAGS` | `verify-all` | 태그 관계 확인(T-238). `verify-all` = 1단계가 만든 태그 관계와 2단계 연결 모두 확인 호출로 다시 묻고 맞는 것만, `verify` = 1단계 관계만 확인, `drop` = 1단계 태그 관계를 버리고 2단계만, `keep` = T-236 그대로 |
 | `EXTRACT_VERIFY_PROMPT` | `v2` | 확인 호출 프롬프트(T-238). `v2` = 레벨 달성 해금·하위 항목 subject 규칙 더함, `v1` = 처음 판, `v3` = 근거 구절을 먼저 쓰고 ok를 마지막에(T-240, 고정본 맞는 연결은 늘지만 홀드아웃에서 틀린 연결만 늘어 기본 아님) |
 | `EXTRACT_VERIFY_AGREE` | `true` | 두 호출 일치(T-240). `verify-all`에서 1단계 관계와 2단계 연결이 같은 짝은 확인 호출 없이 남김. `false`면 T-238 그대로 |
-| `EXTRACT_TAG_TYPES` | `system` | 2단계로 물을 개념(T-240). `system` = 게임시스템만, `wide` = 규칙처럼 쓰인 아이템·지역·재화도(`strict`와 같이 쓰면 정밀도 83%·84%지만 더한 연결의 62%만 맞고 청크당 약 65초 더 들어 기본 아님) |
+| `EXTRACT_TAG_TYPES` | `system` | 2단계로 물을 개념(T-240). `system` = 게임시스템만, `wide` = 규칙처럼 쓰인 아이템·지역·재화도(`strict`와 같이 쓰면 정밀도 83%·84%지만 더한 연결의 60%만 맞고 청크당 약 65초 더 들어 기본 아님) |
 | `EXTRACT_SUBJECT_MATCH` | `contain` | subject 맞추기(T-240). `contain` = 글자가 겹치면 맞음, `strict` = 개념 이름이 낱말로 들 때만("메소마켓" → 메소 막음, `wide`와 같이 쓸 때 정밀도를 지킴, 게임시스템만 물을 때는 홀드아웃에서 맞는 연결 하나를 버려 기본 아님) |
 | `EXTRACT_WORKSPACES` | `WORKSPACE` | 워커가 도는 워크스페이스, 쉼표 구분 |
 | `RANK_MODE` | `score` | 후보 순위. `context` = LightRAG 맥락 순서, `score` = 브라우저와 같은 점수식(T-183, 위 "후보 순위") |
