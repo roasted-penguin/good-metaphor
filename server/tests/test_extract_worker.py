@@ -1514,7 +1514,7 @@ def test_extract_verify_prompt_setting_defaults_to_v2_and_validates(tmp_path):
     assert make_settings(tmp_path).extract_verify_prompt == "v2"
     assert make_settings(tmp_path, EXTRACT_VERIFY_PROMPT=" V1 ").extract_verify_prompt == "v1"
     with pytest.raises(ValueError, match="EXTRACT_VERIFY_PROMPT"):
-        make_settings(tmp_path, EXTRACT_VERIFY_PROMPT="v3")
+        make_settings(tmp_path, EXTRACT_VERIFY_PROMPT="v9")
 
 
 def test_default_worker_verifies_with_v2_prompt_and_v1_switch(tmp_path, ollama):
