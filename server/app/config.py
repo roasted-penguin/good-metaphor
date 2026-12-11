@@ -46,7 +46,7 @@ DEFAULT_EXTRACT_TAG_PROMPT = "v2"
 EXTRACT_STEP1_TAG_MODES = ("keep", "verify", "drop", "verify-all")
 DEFAULT_EXTRACT_STEP1_TAGS = "verify-all"
 # 확인 호출 프롬프트 판본(T-238). app.extract.TAG_VERIFY_VARIANTS·DEFAULT_TAG_VERIFY와 같아야 한다(테스트가 확인)
-EXTRACT_VERIFY_PROMPTS = ("v1", "v2")
+EXTRACT_VERIFY_PROMPTS = ("v1", "v2", "v3")
 DEFAULT_EXTRACT_VERIFY_PROMPT = "v2"
 # 서버 순위(T-183). context = LightRAG 맥락 순서(T-142까지), score = 브라우저와 같은 점수식으로 다시 매김(app/rescore.py).
 # 2026-12-09 측정(맥 Ollama bge-m3)에서 score가 평가셋 13 → 26/44, 홀드아웃 11 → 19/39라 기본은 score(되돌리려면 context)
@@ -212,7 +212,7 @@ class Settings:
         if self.extract_step1_tags not in EXTRACT_STEP1_TAG_MODES:
             raise ValueError(f"EXTRACT_STEP1_TAGS는 keep·verify·drop·verify-all만 돼요: {self.extract_step1_tags!r}")
         if self.extract_verify_prompt not in EXTRACT_VERIFY_PROMPTS:
-            raise ValueError(f"EXTRACT_VERIFY_PROMPT는 v1 또는 v2만 돼요: {self.extract_verify_prompt!r}")
+            raise ValueError(f"EXTRACT_VERIFY_PROMPT는 v1·v2·v3만 돼요: {self.extract_verify_prompt!r}")
         if self.rank_mode not in RANK_MODES:
             raise ValueError(f"RANK_MODE는 context 또는 score만 돼요: {self.rank_mode!r}")
         if self.query_mode not in QUERY_MODES:
