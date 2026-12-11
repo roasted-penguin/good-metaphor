@@ -42,9 +42,11 @@ class RetrieverUnavailable(Exception):
     reason은 사용자에게 그대로 보여 줄 한국어 안내(무엇을 해야 하는지)다. 내부 오류처럼 보여 줄 게 없으면 None.
     """
 
-    def __init__(self, message: str, reason: str | None = None) -> None:
+    def __init__(self, message: str, reason: str | None = None, user_message: str | None = None) -> None:
         super().__init__(message)
         self.reason = reason
+        # 응답에 보일 짧은 문구. 없으면 파이프라인의 "검색 인덱스가 아직 준비되지 않았어요."
+        self.user_message = user_message
 
 
 class RetrieverError(Exception):
@@ -258,13 +260,19 @@ class LightRAGRetriever:
 def make_rescorer(s: Any, graph: dict[str, Any], index_embed: Callable[[], EmbedFn]) -> Rescorer:
     """설정(RESCORE_EMBEDDER)에 맞는 Rescorer.
 
-    index: 인덱스와 같은 임베딩 함수(bge-m3, T-183). e5: 확장과 같은 e5-base q8 WASM 보조 프로세스 + 미리 계산 그래프 벡터(T-241).
+    index: 인덱스와 같은 임베딩 함수(bge-m3, T-183). e5(기본): 확장과 같은 e5-base q8 WASM 보조 프로세스 + 미리 계산 그래프 벡터(T-241).
+    e5 준비(node·모델·node_modules)가 안 됐으면 RetrieverUnavailable(503, 이유에 할 일). index로 몰래 바꾸지 않는다.
     """
     retrieval = rescore.load_retrieval(s.admin_config_path)
     if getattr(s, "rescore_embedder", "index") != "e5":
         return Rescorer(graph, retrieval, index_embed())
     from . import e5
 
+    reason = e5.missing_reason(s.e5_model_dir, node=s.e5_node)
+    if reason:
+        log.error("e5 점수 순위를 쓸 수 없어요: %s", reason)
+        raise RetrieverUnavailable(f"e5 준비 안 됨: {reason}", reason=reason,
+                                   user_message="검색 모델이 아직 준비되지 않았어요.")
     embedder_id, qp, pp = e5.e5_prefixes(s.admin_config_path)
     pre = e5.load_precomputed(s.vectors_path, embedder_id, pp)
     side = e5.E5Sidecar(s.e5_model_dir, node=s.e5_node)
@@ -307,17 +315,17 @@ class LazyLightRAGRetriever:
                 log.warning("검색 인덱스 준비 안 됨(%s/%s): %s", self._settings.lightrag_working_dir,
                             self._settings.workspace, reason)
                 raise RetrieverUnavailable(f"인덱스 준비 안 됨: {reason}", reason=reason)
+            s = self._settings
+            rescorer = None
+            if getattr(s, "rank_mode", "context") == "score":
+                # 가중치·감점·별칭은 확장 admin.json. e5 준비가 안 됐으면 여기서 503(LightRAG를 열기 전에)
+                rescorer = make_rescorer(s, self._graph, lambda: rag_mod.make_embedding_func(s))
             try:
                 rag = await rag_mod.open_rag(self._settings)
             except Exception as e:  # 저장소 파일 손상·권한 등
                 log.error("LightRAG를 열지 못함: %s: %s", type(e).__name__, e)
                 raise RetrieverUnavailable(f"LightRAG를 열지 못했어요: {type(e).__name__}") from e
             self._rag = rag
-            s = self._settings
-            rescorer = None
-            if getattr(s, "rank_mode", "context") == "score":
-                # 가중치·감점·별칭은 확장 admin.json
-                rescorer = make_rescorer(s, self._graph, lambda: rag_mod.make_embedding_func(s))
             self._inner = LightRAGRetriever(rag=rag, graph=self._graph, rescorer=rescorer,
                                             pool=getattr(s, "rescore_pool", "lightrag"),
                                             pool_k=getattr(s, "rescore_pool_k", 80))

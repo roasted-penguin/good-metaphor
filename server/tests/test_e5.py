@@ -179,11 +179,56 @@ def test_환경변수로_e5를_고르고_벡터_경로는_그래프_폴더_옆()
         Settings.from_env({"RESCORE_EMBEDDER": "nope"})
 
 
-def test_기본_임베더는_index():
-    assert Settings.from_env({}).rescore_embedder == "index"
+def test_기본은_e5와_그래프_전체():
+    # 2026-12-12 판정(T-241). 되돌림은 RESCORE_EMBEDDER=index RESCORE_POOL=lightrag
+    s = Settings.from_env({})
+    assert (s.rescore_embedder, s.rescore_pool) == ("e5", "graph")
 
 
-def test_make_rescorer_e5는_미리_계산_벡터와_접두어를_쓴다(tmp_path):
+def test_e5_준비_이유(tmp_path):
+    (tmp_path / "m").mkdir()
+    model = _model_dir(tmp_path / "m")
+    ready = tmp_path / "ok" / "e5" / "embed.mjs"  # 위 폴더에 node_modules/onnxruntime-web이 있는 배치
+    ready.parent.mkdir(parents=True)
+    (tmp_path / "ok" / "node_modules" / "onnxruntime-web").mkdir(parents=True)
+    assert e5.missing_reason(model, node=sys.executable, script=ready) is None
+    assert "E5_NODE" in e5.missing_reason(model, node=str(tmp_path / "없는-node"), script=ready)
+    assert "E5_MODEL_DIR" in e5.missing_reason(str(tmp_path / "없음"), node=sys.executable, script=ready)
+    lonely = tmp_path / "x" / "embed.mjs"
+    lonely.parent.mkdir()
+    assert "node_modules" in e5.missing_reason(model, node=sys.executable, script=lonely)
+
+
+def test_기본_e5인데_준비가_안_되면_503이고_index로_몰래_바꾸지_않는다(tmp_path, monkeypatch):
+    """노드·모델이 없는 곳(CI server 잡 등): 검색은 503 + 할 일, LightRAG는 열지 않는다."""
+    from fastapi.testclient import TestClient
+
+    from app import rag as rag_mod
+    from app.main import create_app
+    from app.retriever import LazyLightRAGRetriever
+    from fakes import FakeLLM
+
+    s = _settings(e5_model_dir=str(tmp_path / "없음"), lightrag_working_dir=str(tmp_path), query_mode="sentence")
+    assert (s.rescore_embedder, s.rank_mode) == ("e5", "score")
+    monkeypatch.setattr(rag_mod, "index_status", lambda _s: (True, None))
+    opened = []
+
+    async def fake_open(_s):
+        opened.append(1)
+
+    monkeypatch.setattr(rag_mod, "open_rag", fake_open)
+    monkeypatch.setattr(rag_mod, "make_embedding_func", lambda _s: pytest.fail("index 임베딩으로 바꾸면 안 돼요"))
+    app = create_app(deps={"settings": s, "llm": FakeLLM(), "retriever": LazyLightRAGRetriever(s, GRAPH)})
+    r = TestClient(app).post("/v1/analogy", json={"sentence": "강화 확률이 낮아요."}, headers={"X-Install-Token": "t"})
+    assert r.status_code == 503
+    assert r.json()["error"] == "검색 모델이 아직 준비되지 않았어요."
+    assert not opened
+    rank = TestClient(app).get("/health").json()["rank"]  # 할 일은 /health에
+    assert rank["ready"] is False and "E5_MODEL_DIR" in rank["reason"] and rank["embedder"] == "e5"
+
+
+def test_make_rescorer_e5는_미리_계산_벡터와_접두어를_쓴다(tmp_path, monkeypatch):
+    monkeypatch.setattr(e5, "missing_reason", lambda *a, **k: None)  # CI에는 node_modules가 없다
     s = _settings(rescore_embedder="e5", e5_model_dir=_model_dir(tmp_path), e5_node=sys.executable,
                   vectors_path=str(VECTORS))
     rs = make_rescorer(s, GRAPH, lambda: pytest.fail("index 임베딩을 부르면 안 돼요"))
@@ -195,7 +240,7 @@ def test_make_rescorer_e5는_미리_계산_벡터와_접두어를_쓴다(tmp_pat
 def test_debug_임베더_이름():
     emb = {"provider": "ollama", "model": "bge-m3"}
     assert rank_embedder_id(_settings(rank_mode="score", rescore_embedder="e5"), emb) == "wasm:Xenova/multilingual-e5-base@q8"
-    assert rank_embedder_id(_settings(rank_mode="score"), emb) == "ollama:bge-m3"
+    assert rank_embedder_id(_settings(rank_mode="score", rescore_embedder="index"), emb) == "ollama:bge-m3"
     assert rank_embedder_id(_settings(rank_mode="context", rescore_embedder="e5"), emb) == "ollama:bge-m3"
 
 

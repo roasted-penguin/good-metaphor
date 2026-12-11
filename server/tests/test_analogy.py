@@ -97,10 +97,13 @@ def test_response_has_extension_shape():
 
 def test_debug_embedder_id_names_index_embedder():
     # 평가 도구 관문 줄이 서버 쪽 임베더 이름을 찍는다(T-142). 해시면 해시 방식 이름까지
-    client, *_ = _client()
+    # 점수 순위 기본은 e5(T-241)라 인덱스 임베딩 이름은 RESCORE_EMBEDDER=index일 때 찍힌다
+    client, *_ = _client(_settings(rescore_embedder="index"))
     assert _post(client, "강화 확률이 낮아요.").json()["debug"]["embedderId"] == "hash:hash-ngram-v1"
-    client, *_ = _client(_settings(embedding_provider="ollama", embedding_model="bge-m3"))
+    client, *_ = _client(_settings(rescore_embedder="index", embedding_provider="ollama", embedding_model="bge-m3"))
     assert _post(client, "강화 확률이 낮아요.").json()["debug"]["embedderId"] == "ollama:bge-m3"
+    client, *_ = _client()
+    assert _post(client, "강화 확률이 낮아요.").json()["debug"]["embedderId"] == "wasm:Xenova/multilingual-e5-base@q8"
 
 
 def test_out_of_candidates_node_hides_analogy():

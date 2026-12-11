@@ -14,6 +14,7 @@ import hashlib
 import json
 import logging
 import os
+import shutil
 import struct
 from pathlib import Path
 from typing import Any, Sequence
@@ -160,3 +161,20 @@ class E5Sidecar:
                 await asyncio.wait_for(proc.wait(), 5)
             except asyncio.TimeoutError:
                 await self._reap(proc)
+
+
+def missing_reason(model_dir: str, node: str = "node", script: str | os.PathLike = SIDECAR_SCRIPT) -> str | None:
+    """보조 프로세스를 띄울 준비가 안 됐으면 이유(한국어, 할 일 포함), 됐으면 None. 프로세스는 띄우지 않는다.
+
+    RESCORE_EMBEDDER=e5(기본)인데 이게 None이 아니면 검색은 503이다. 조용히 index(bge-m3)로 바꾸지 않는다:
+    순위가 브라우저와 달라지는데(평가셋 41 → 26/44) 응답만 보고는 알 수 없어서다.
+    """
+    if not (shutil.which(node) or Path(node).is_file()):
+        return f"e5 점수 순위에 node가 필요해요({node}, E5_NODE). 도커는 e5 대상 이미지를 쓰거나 RESCORE_EMBEDDER=index로 되돌려요."
+    if not Path(model_dir, "onnx", "model_quantized.onnx").is_file():
+        return (f"e5 모델 파일이 없어요({model_dir}, E5_MODEL_DIR). python e5/fetch_model.py <폴더>로 받거나 "
+                "RESCORE_EMBEDDER=index로 되돌려요.")
+    here = Path(script).resolve().parent
+    if not any((d / "node_modules" / "onnxruntime-web").is_dir() for d in (here, *here.parents)):
+        return "e5 보조 프로세스의 node_modules(onnxruntime-web)가 없어요. server/e5에서 npm ci를 하거나 RESCORE_EMBEDDER=index로 되돌려요."
+    return None

@@ -87,7 +87,8 @@ class AnalogyPipeline:
         except RetrieverUnavailable as e:
             log.warning("검색기 준비 안 됨: %s", e)
             # 사용자에게는 짧게. 할 일(다시 시드 명령)은 /health의 index.reason과 로그에 있다(T-140)
-            raise PipelineError(503, "검색 인덱스가 아직 준비되지 않았어요.") from e
+            # e5 모델 준비 안 됨(T-241)은 따로 알린다. 할 일은 /health의 rank.reason
+            raise PipelineError(503, e.user_message or "검색 인덱스가 아직 준비되지 않았어요.") from e
         except RetrieverError as e:
             log.warning("검색 실패: %s", e)
             raise PipelineError(502, "검색 중에 문제가 생겼어요. 잠시 뒤 다시 시도해 주세요.") from e

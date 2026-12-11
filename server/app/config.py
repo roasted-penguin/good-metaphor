@@ -62,17 +62,19 @@ DEFAULT_RANK_MODE = "score"
 # score 순위에서는 둘의 결과가 같아(LightRAG 후보 모음에 1위가 늘 들어 있음) 호출이 하나 적은 sentence가 기본
 QUERY_MODES = ("keywords", "sentence")
 DEFAULT_QUERY_MODE = "sentence"
-# score 모드의 후보 모음. lightrag = LightRAG 맥락의 노드만, graph = 공통 그래프 전체(LightRAG 안 씀, 비교용)
+# score 모드의 후보 모음. lightrag = LightRAG 맥락의 노드만, graph = 공통 그래프 전체(LightRAG에 묻지 않음).
+# 2026-12-12 판정(T-241): graph가 기본. 1위가 같고(LightRAG 모음 안에 늘 있음) 호버가 맥 Ollama(bge-m3 질의)를 부르지 않는다(규칙 8)
 RESCORE_POOLS = ("lightrag", "graph")
-DEFAULT_RESCORE_POOL = "lightrag"
+DEFAULT_RESCORE_POOL = "graph"
 # score 모드에서 LightRAG에 넓게 달라고 할 개체 수(QueryParam.top_k, 기본 40)
 DEFAULT_RESCORE_POOL_K = 80
 # 점수식 가중치·감점·별칭 가산은 확장 admin.json의 retrieval을 그대로 읽는다(브라우저와 같은 값)
 DEFAULT_ADMIN_CONFIG_PATH = REPO_ROOT / "extension" / "config" / "admin.json"
 # score 모드의 임베딩(T-241). index = 인덱스와 같은 임베딩(EMBEDDING_*, bge-m3), e5 = 확장과 같은 e5-base q8을
-# Node 보조 프로세스(server/e5/embed.mjs, onnxruntime-web WASM)로 돌려 브라우저와 같은 벡터를 쓴다
+# Node 보조 프로세스(server/e5/embed.mjs, onnxruntime-web WASM)로 돌려 브라우저와 같은 벡터를 쓴다.
+# 2026-12-12 판정(T-241): e5가 기본(평가셋 26 → 41/44, 홀드아웃 19 → 27/39, 회귀 6은 ADR 0006). 되돌리려면 index
 RESCORE_EMBEDDERS = ("index", "e5")
-DEFAULT_RESCORE_EMBEDDER = "index"
+DEFAULT_RESCORE_EMBEDDER = "e5"
 # e5 모델 폴더(tokenizer.json·tokenizer_config.json·onnx/model_quantized.onnx). 로컬 기본값은 평가 도구(transformers.js)가 받아 둔 곳
 DEFAULT_E5_MODEL_DIR = REPO_ROOT / "node_modules" / "@huggingface" / "transformers" / ".cache" / "Xenova" / "multilingual-e5-base"
 
