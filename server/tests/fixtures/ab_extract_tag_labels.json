@@ -1,6 +1,6 @@
 {
  "_comment": "T-236 손 판정: 게임 개념 → 태그 연결이 입력 글로 뒷받침되는지. 기준: 그 개념 자체의 규칙을 글이 말하고 태그 설명과 맞으면 ok. 그래프 노드 tags에 없어도 글이 말하면 ok(그래프 일치와 다름). why는 틀린 이유, from은 처음 나온 곳. 범위: gemma4:12b think=off 고정본 20청크의 한 번 추출, 2단계 v1(T-233), 2단계 v2(T-236) 결과. (청크, 개념, 태그)마다 하나라 출처가 달라도 같은 짝은 같은 판정. T-238: 홀드아웃 고정본(ab_extract_chunks_holdout.json, 가이드 20개 첫 청크)의 2단계 v2 결과(1단계 연결 + 2단계 연결) 전부를 같은 기준으로 더함(from = 홀드아웃 2단계 v2). verify·verify-all·drop은 이 연결의 부분집합이라 미판정이 생기지 않는다. T-240: 2단계 개념 범위 wide(규칙처럼 쓰인 아이템·지역·재화도 물음)로 새로 나온 연결을 같은 기준으로 더함(from = 고정본·홀드아웃 2단계 wide(T-240), 고정본 17·홀드아웃 13). 확인 v3·두 호출 일치·subject strict 결과는 이 연결들의 부분집합이라 미판정이 생기지 않는다.",
- "source": "gemma4:12b think=off: 한 번 추출·steps=two(T-233)·steps=two tag=v2(T-236), 2026-12-09; 홀드아웃 gemma4:12b think=off steps=two tag=v2(T-238), 2026-12-09; 고정본·홀드아웃 gemma4:12b think=off steps=two tag=v2 types=wide(T-240), 2026-12-12",
+ "source": "gemma4:12b think=off: 한 번 추출·steps=two(T-233)·steps=two tag=v2(T-236), 2026-12-09; 홀드아웃 gemma4:12b think=off steps=two tag=v2(T-238), 2026-12-09; 고정본·홀드아웃 gemma4:12b think=off steps=two tag=v2 types=wide(T-240), 2026-12-12; 고정본·홀드아웃 gemma4:12b think=off prompt=v3 steps=two tag=v2 s1=verify-all vp=v2(T-242, 손 표시 커밋 뒤 판정), 2026-12-12",
  "labels": [
   {
    "chunk": "guide-377-0",
@@ -1286,6 +1286,108 @@
    "label": "단계적 해금",
    "ok": true,
    "from": "홀드아웃 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "guide-387-0",
+   "entity": "파티",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "고정본 1단계 v3(T-242)"
+  },
+  {
+   "chunk": "guide-413-0",
+   "entity": "잠재능력 재설정",
+   "label": "무작위 재추첨",
+   "ok": true,
+   "from": "고정본 1단계 v3(T-242)"
+  },
+  {
+   "chunk": "guide-414-0",
+   "entity": "장비 전승",
+   "label": "무작위 재추첨",
+   "ok": false,
+   "from": "고정본 1단계 v3(T-242)",
+   "why": "전승 때 정해진 확률로 바뀌는 것이지 비용 내고 다시 뽑는 구조가 아님"
+  },
+  {
+   "chunk": "guide-458-0",
+   "entity": "보스 파티 모집",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "고정본 1단계 v3(T-242)"
+  },
+  {
+   "chunk": "patch-805-1",
+   "entity": "챌린저스 월드 리프",
+   "label": "허용 시간대 제한",
+   "ok": false,
+   "from": "고정본 1단계 v3(T-242)",
+   "why": "이벤트 기간은 하루 시간대 제한이 아님"
+  },
+  {
+   "chunk": "guide-386-0",
+   "entity": "하이퍼 스탯",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "홀드아웃 1단계 v3(T-242)"
+  },
+  {
+   "chunk": "guide-411-0",
+   "entity": "가위 사용 가능 횟수",
+   "label": "기간당 한도",
+   "ok": false,
+   "from": "홀드아웃 1단계 v3(T-242)",
+   "why": "정해진 기간마다 차는 한도가 아니라 다 쓰면 끝나는 횟수"
+  },
+  {
+   "chunk": "guide-454-0",
+   "entity": "룬 해방",
+   "label": "재사용 대기",
+   "ok": true,
+   "from": "홀드아웃 1단계 v3(T-242)"
+  },
+  {
+   "chunk": "guide-462-0",
+   "entity": "월드 통합 파티퀘스트",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "홀드아웃 1단계 v3(T-242)"
+  },
+  {
+   "chunk": "guide-467-0",
+   "entity": "몬스터 큐브 의자",
+   "label": "기간당 한도",
+   "ok": false,
+   "from": "홀드아웃 1단계 v3(T-242)",
+   "why": "월드당 1회는 기간마다 다시 차는 한도가 아님"
+  },
+  {
+   "chunk": "guide-467-0",
+   "entity": "탐험",
+   "label": "기간당 한도",
+   "ok": true,
+   "from": "홀드아웃 1단계 v3(T-242)"
+  },
+  {
+   "chunk": "guide-467-0",
+   "entity": "탐험",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 1단계 v3(T-242)"
+  },
+  {
+   "chunk": "guide-469-0",
+   "entity": "부적",
+   "label": "위험과 보상 맞바꾸기",
+   "ok": true,
+   "from": "홀드아웃 1단계 v3(T-242)"
+  },
+  {
+   "chunk": "guide-470-0",
+   "entity": "에픽 던전",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "홀드아웃 1단계 v3(T-242)"
   }
  ]
 }
