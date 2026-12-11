@@ -332,6 +332,10 @@ def test_subject_matches_strict_rejects_shorter_subject_unless_generic_suffix():
     assert subject_matches("몬스터파크", ["몬스터파크", "몬파"], "strict")
     assert subject_matches("스타포스", ["스타포스 강화"], "strict")  # 일반 꼬리말
     assert not subject_matches("무릉도장", ["무릉도장 포인트샵"], "strict")  # 따로 있는 시설
+    assert not subject_matches("메소마켓", ["메소"], "strict") and subject_matches("메소마켓", ["메소"])  # 낱말이 아님
+    assert subject_matches("하위 아케인리버 지역의 일일 퀘스트", ["일일 퀘스트"], "strict")  # 낱말로 듦
+    assert subject_matches("V매트릭스", ["V 매트릭스"], "strict")  # 공백 무시로 같음
+    assert subject_matches("챌린저스 패스 레벨, 주간미션 진행도", ["주간 미션"], "strict")
     assert subject_matches("무릉도장", ["무릉도장 포인트샵"])  # contain(기본)은 통과(T-238까지)
     assert not subject_matches("버닝", ["버닝 필드"], "strict") and not subject_matches("", ["x"], "strict")
     with pytest.raises(ValueError):

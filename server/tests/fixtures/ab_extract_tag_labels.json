@@ -1058,6 +1058,137 @@
    "label": "단계적 해금",
    "ok": true,
    "from": "홀드아웃 2단계 v2(T-238)"
+  },
+  {
+   "chunk": "guide-397-0",
+   "entity": "메소",
+   "label": "기간당 한도",
+   "ok": false,
+   "why": "근거는 메소마켓 거래 한도",
+   "from": "고정본 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "guide-397-0",
+   "entity": "메소",
+   "label": "최소 요구 조건",
+   "ok": false,
+   "why": "근거는 메소마켓 이용 조건",
+   "from": "고정본 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "guide-405-0",
+   "entity": "마스터리 코어",
+   "label": "단계적 해금",
+   "ok": false,
+   "why": "활성화하면 생기는 효과 설명일 뿐 앞 단계 해금 구조가 아님",
+   "from": "고정본 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "guide-405-0",
+   "entity": "스킬 코어",
+   "label": "단계적 해금",
+   "ok": false,
+   "why": "활성화하면 생기는 효과 설명일 뿐 앞 단계 해금 구조가 아님",
+   "from": "고정본 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "guide-413-0",
+   "entity": "에디셔널 잠재능력",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "고정본 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "guide-413-0",
+   "entity": "에디셔널 잠재능력 부여 스크롤",
+   "label": "최소 요구 조건",
+   "ok": false,
+   "why": "근거는 에디셔널 잠재능력 부여 조건이지 스크롤 자체의 규칙이 아님",
+   "from": "고정본 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "guide-413-0",
+   "entity": "잠재능력",
+   "label": "최소 요구 조건",
+   "ok": false,
+   "why": "근거는 에디셔널 잠재능력 부여 조건",
+   "from": "고정본 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "guide-413-0",
+   "entity": "큐브",
+   "label": "무작위 재추첨",
+   "ok": true,
+   "from": "고정본 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "guide-418-0",
+   "entity": "소울 인챈터",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "고정본 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "guide-418-0",
+   "entity": "소울 조각",
+   "label": "꾸준한 누적 성장",
+   "ok": false,
+   "why": "10개 모아 교환은 매일 나눠 쌓아야 하는 구조가 아님",
+   "from": "고정본 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "guide-418-0",
+   "entity": "잠재능력 부여 주문서",
+   "label": "최소 요구 조건",
+   "ok": false,
+   "why": "근거는 오히려 조건이 없다는 말",
+   "from": "고정본 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "guide-418-0",
+   "entity": "황금 망치",
+   "label": "단계적 해금",
+   "ok": false,
+   "why": "업그레이드 횟수를 늘리는 효과일 뿐 앞 단계 해금이 아님",
+   "from": "고정본 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "patch-746-1",
+   "entity": "에픽 던전",
+   "label": "단계적 해금",
+   "ok": false,
+   "why": "하이마운틴 클리어 조건은 퀵패스 사용 조건",
+   "from": "고정본 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "patch-773-13",
+   "entity": "챌린저스 패스 포인트",
+   "label": "공유되는 누적 혜택",
+   "ok": true,
+   "from": "고정본 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "patch-799-1",
+   "entity": "흔적",
+   "label": "단계별 비용 증가",
+   "ok": true,
+   "from": "고정본 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "patch-805-1",
+   "entity": "챌린저스 월드",
+   "label": "한시적 배율 효과",
+   "ok": false,
+   "why": "근거는 이벤트 육성 기간뿐이고 배율이 커진다는 말이 없음",
+   "from": "고정본 2단계 wide(T-240)"
+  },
+  {
+   "chunk": "patch-806-6",
+   "entity": "악몽선경",
+   "label": "단계적 해금",
+   "ok": false,
+   "why": "스테이지 수 변경일 뿐 앞 단계 해금이 아님",
+   "from": "고정본 2단계 wide(T-240)"
   }
  ]
 }

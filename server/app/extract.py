@@ -423,28 +423,42 @@ def concept_names(name: str, graph: Mapping[str, Any]) -> list[str]:
     return out
 
 
-# subject 맞추기(T-240). contain = subject가 개념 이름을 품거나 그 안에 들면 맞음(T-236~T-238). strict = subject가 개념
-# 이름을 품을 때(하위 항목: "V 매트릭스 포인트" → V 매트릭스, "몬스터파크 익스트림" → 몬스터파크)와, 개념 이름이 subject에
-# 일반 꼬리말(강화·시스템·콘텐츠)만 붙인 것일 때("스타포스" → 스타포스 강화)만 맞음. contain은 subject가 개념 이름의 앞부분이기만
-# 하면 통과해 "무릉도장 포인트샵"에 무릉도장 규칙이 붙었다(T-238 홀드아웃, 상점은 무릉도장의 일부가 아니라 따로 있는 시설).
+# subject 맞추기(T-240). contain = subject가 개념 이름을 품거나 그 안에 들면 맞음(T-236~T-238). strict = 공백 무시로 같거나,
+# subject 안에 개념 이름이 낱말로(앞뒤가 글 끝·공백·문장부호)들 때(하위 항목: "V 매트릭스 포인트" → V 매트릭스, "몬스터파크
+# 익스트림" → 몬스터파크), 또는 개념 이름이 subject에 일반 꼬리말(강화·시스템·콘텐츠)만 붙인 것일 때("스타포스" → 스타포스 강화)만
+# 맞음. contain은 글자만 겹쳐도 통과해 "무릉도장 포인트샵"에 무릉도장 규칙이(T-238 홀드아웃), 재화 "메소"에 "메소마켓" 규칙이
+# (T-240 고정본 wide) 붙었다. 상점·거래소는 그 이름 앞부분 개념의 일부가 아니라 따로 있는 시설이다.
 SUBJECT_MATCH_MODES = ("contain", "strict")
 DEFAULT_SUBJECT_MATCH = "contain"
 _GENERIC_SUFFIXES = ("강화", "시스템", "콘텐츠", "컨텐츠")
+_WORD_EDGE = r"[\s,·/()\[\]:]"
+
+
+def _word_in(name: str, subject: str) -> bool:
+    """name이 subject 안에 낱말로 드는지. 이름 글자 사이 공백은 있어도 없어도 된다."""
+    chars = [re.escape(c) for c in "".join(name.split())]
+    if not chars:
+        return False
+    pat = rf"(?:^|{_WORD_EDGE})" + r"\s*".join(chars) + rf"(?:$|{_WORD_EDGE})"
+    return re.search(pat, subject) is not None
 
 
 def subject_matches(subject: Any, names: Iterable[str], mode: str = DEFAULT_SUBJECT_MATCH) -> bool:
     """subject(공백 무시)가 개념 이름과 맞는지(mode는 SUBJECT_MATCH_MODES). 빈 subject는 안 맞음."""
     if mode not in SUBJECT_MATCH_MODES:
         raise ValueError(f"subject 맞추기는 {', '.join(SUBJECT_MATCH_MODES)} 중 하나예요: {mode!r}")
-    s = _flat(_norm_name(subject))
+    raw = _norm_name(subject)
+    s = _flat(raw)
     if not s:
         return False
-    for n in (_flat(_norm_name(x)) for x in names):
+    for x in names:
+        n = _flat(_norm_name(x))
         if not n:
             continue
-        if n in s:
-            return True
-        if s in n and (mode == "contain" or (n.startswith(s) and n[len(s):] in _GENERIC_SUFFIXES)):
+        if mode == "contain":
+            if n in s or s in n:
+                return True
+        elif s == n or _word_in(n, raw) or (n.startswith(s) and n[len(s):] in _GENERIC_SUFFIXES):
             return True
     return False
 
