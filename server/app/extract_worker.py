@@ -679,7 +679,7 @@ def make_ollama_extractor(ollama_url: str, model: str, graph: Mapping[str, Any],
             except ValueError:
                 log.info("추출: '%s' 태그 연결 응답이 JSON이 아니라 건너뛰어요.", ent["name"])
                 continue
-            names = concept_names(ent["name"], graph) if tag_prompt == "v2" else None
+            names = concept_names(ent["name"], graph) if tag_prompt != "v1" else None  # v2·v3는 subject 확인
             picked, _ = select_tag_links(items, text, vocabulary, threshold, subject_names=names,
                                          subject_mode=subject_match)
             picks.append((ent["name"], picked))

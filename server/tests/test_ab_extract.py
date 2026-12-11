@@ -887,3 +887,38 @@ def test_gate_with_rule_denominator():
     with pytest.raises(ValueError):
         ab.gate_misses(s, "없음")
     assert ab.choose_default({"a": s, "b": base}, "rule") == "a" and ab.choose_default({"a": s, "b": base}) is None
+
+
+def test_combo_key_retype_suffix():
+    # T-245: retype 켬만 접미사, 끔은 이전 키 그대로
+    assert ab.combo_key("m", False, steps="two", tag_prompt="v3", step1_tags="verify-all", verify_prompt="v2",
+                        types="wide", retype=True) == "m think=off steps=two tag=v3 types=wide retype=on s1=verify-all vp=v2"
+    assert ab.combo_key("m", False, steps="two", tag_prompt="v2", types="wide") == "m think=off steps=two tag=v2 types=wide"
+
+
+def test_run_two_retype_asks_mistyped_concept_and_apply_steps_counts_it(vocab, graph):
+    """retype(T-245): 글에 있는 목록 밖 추상구조("파티")를 게임시스템으로 바꿔 2단계로 묻고, 표 계산도 같은 엔티티로 센다."""
+    async def chat(text):
+        raise AssertionError("1단계를 다시 불렀어요")
+
+    asked = []
+    ans = json.dumps({"tags": [{"label": "최소 요구 조건", "confidence": 0.9, "evidence": "레벨 10이상이 되면 파티 생성",
+                                "subject": "파티"}]}, ensure_ascii=False)
+
+    async def tag_chat(user):
+        asked.append(user)
+        return {"message": {"content": ans}}
+
+    text = "레벨 10이상이 되면 파티 생성 혹은 파티장 양도로 파티장이 되어 파티를 이끌 수 있습니다."
+    prev = {"entitiesRaw": [{"name": "파티", "type": "추상구조"}], "relationshipsRaw": [], "content": "{}",
+            "step1Seconds": 100.0}
+    off = ab.run_two(chat, tag_chat, text, vocab, step1=prev)
+    assert off["step2"] == [] and not asked and "retype" not in off
+    r = ab.run_two(chat, tag_chat, text, vocab, step1=prev, retype=True)
+    assert [c["entity"] for c in r["step2"]] == ["파티"] and r["retype"] is True
+    row = {**r, "steps": "two", "tagPrompt": "v2", "prompt": "v1"}
+    ents, rels, info = ab.apply_steps(row, text, vocab, graph)
+    m = ab.chunk_metrics(text, ents, rels, vocab)
+    assert m["gameSystems"] == 1 and m["linkedSystems"] == 1 and info["links"] == [["파티", "최소 요구 조건"]]
+    ents, rels, _ = ab.apply_steps({**row, "retype": False}, text, vocab, graph)
+    assert ab.chunk_metrics(text, ents, rels, vocab)["gameSystems"] == 0  # 끄면 1단계 유형 그대로(목록 밖이라 버림)

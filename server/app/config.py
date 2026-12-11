@@ -40,7 +40,7 @@ EXTRACT_FALLBACKS = ("none", "cloud")
 EXTRACT_STEPS = ("one", "two")
 DEFAULT_EXTRACT_STEPS = "two"
 # 2단계 태그 연결 프롬프트 판본(T-236). app.extract.TAG_PROMPT_VARIANTS·DEFAULT_TAG_PROMPT와 같아야 한다(테스트가 확인)
-EXTRACT_TAG_PROMPTS = ("v1", "v2")
+EXTRACT_TAG_PROMPTS = ("v1", "v2", "v3")  # v3(T-245)는 스위치로만
 DEFAULT_EXTRACT_TAG_PROMPT = "v2"
 # 1단계 태그 관계 처리(T-238). app.extract.STEP1_TAG_MODES·DEFAULT_STEP1_TAGS와 같아야 한다(테스트가 확인)
 EXTRACT_STEP1_TAG_MODES = ("keep", "verify", "drop", "verify-all")
@@ -234,7 +234,7 @@ class Settings:
         if self.extract_steps not in EXTRACT_STEPS:
             raise ValueError(f"EXTRACT_STEPS는 one 또는 two만 돼요: {self.extract_steps!r}")
         if self.extract_tag_prompt not in EXTRACT_TAG_PROMPTS:
-            raise ValueError(f"EXTRACT_TAG_PROMPT는 v1 또는 v2만 돼요: {self.extract_tag_prompt!r}")
+            raise ValueError(f"EXTRACT_TAG_PROMPT는 v1·v2·v3만 돼요: {self.extract_tag_prompt!r}")
         if self.extract_step1_tags not in EXTRACT_STEP1_TAG_MODES:
             raise ValueError(f"EXTRACT_STEP1_TAGS는 keep·verify·drop·verify-all만 돼요: {self.extract_step1_tags!r}")
         if self.extract_verify_prompt not in EXTRACT_VERIFY_PROMPTS:

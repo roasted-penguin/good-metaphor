@@ -1244,8 +1244,9 @@ def test_extract_tag_prompt_setting_defaults_to_v2_and_validates(tmp_path):
     assert EXTRACT_TAG_PROMPTS == TAG_PROMPT_VARIANTS and DEFAULT_EXTRACT_TAG_PROMPT == DEFAULT_TAG_PROMPT == "v2"
     assert make_settings(tmp_path).extract_tag_prompt == "v2"
     assert make_settings(tmp_path, EXTRACT_TAG_PROMPT=" V1 ").extract_tag_prompt == "v1"
+    assert make_settings(tmp_path, EXTRACT_TAG_PROMPT="v3").extract_tag_prompt == "v3"  # T-245 스위치
     with pytest.raises(ValueError, match="EXTRACT_TAG_PROMPT"):
-        make_settings(tmp_path, EXTRACT_TAG_PROMPT="v3")
+        make_settings(tmp_path, EXTRACT_TAG_PROMPT="v4")
 
 
 def test_default_worker_tag_prompt_v1_ignores_subject(tmp_path, ollama):
