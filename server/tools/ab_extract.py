@@ -1027,6 +1027,19 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
                     vkey = combo_key(model, think, prompt, "two", tag_prompt, "verify", verify_prompt)
                     reuse.update({r["chunk"]: r for r in _load_rows(rows_path)
                                   if r["combo"] == vkey and not r.get("error") and "step1Verify" in r})
+            if reuse_step1 and step == "two" and s1 in ("verify", "verify-all") and not reuse:
+                # 확인 판본만 바꿔 재기(T-245): 같은 1단계·2단계 판본·개념 범위·retype의 다른 확인 판본 줄에서 1단계·2단계 원본만
+                # 다시 쓰고 확인은 새로 부른다(2단계를 다시 부르지 않음)
+                for r in _load_rows(rows_path):
+                    if (r.get("model") == model and r.get("think") == think and (r.get("prompt") or DEFAULT_PROMPT) == prompt
+                            and r.get("steps") == "two" and r.get("tagPrompt") == tag_prompt
+                            and (r.get("tagTypes") or "system") == ty and bool(r.get("retype")) == rt
+                            and r.get("step1Tags") in ("verify", "verify-all") and r.get("verifyPrompt") != verify_prompt
+                            and not r.get("error") and "entitiesRaw" in r and r["chunk"] not in reuse):
+                        prev_row = {k: v for k, v in r.items()
+                                    if k not in ("step1Verify", "step2Verify", "verifySeconds", "verifyPrompt", "step1Tags")}
+                        prev_row["seconds"] = float(r.get("step1Seconds") or 0.0) + float(r.get("step2Seconds") or 0.0)
+                        reuse[r["chunk"]] = prev_row
             verify_cache: dict[str, dict[tuple[str, str], Mapping[str, Any]]] = {}  # 청크 → 짝 → 이전 확인 응답(T-240)
             for r in _load_rows(rows_path):
                 if r.get("verifyPrompt", "v1") == verify_prompt and r.get("think") == think:

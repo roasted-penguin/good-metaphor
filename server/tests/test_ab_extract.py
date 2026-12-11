@@ -922,3 +922,57 @@ def test_run_two_retype_asks_mistyped_concept_and_apply_steps_counts_it(vocab, g
     assert m["gameSystems"] == 1 and m["linkedSystems"] == 1 and info["links"] == [["파티", "최소 요구 조건"]]
     ents, rels, _ = ab.apply_steps({**row, "retype": False}, text, vocab, graph)
     assert ab.chunk_metrics(text, ents, rels, vocab)["gameSystems"] == 0  # 끄면 1단계 유형 그대로(목록 밖이라 버림)
+
+
+class _NoSampler:
+    ps_max = rss_max = 0
+
+    def __init__(self, *a):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return None
+
+
+def test_run_ab_verify_prompt_change_reuses_both_steps(tmp_path, monkeypatch, vocab, graph):
+    """T-245: 확인 판본만 바꾸면 같은 2단계 판본·범위·retype의 다른 확인 줄에서 1·2단계 원본을 다시 쓰고 확인만 새로 부른다."""
+    text = "레벨 10이상이 되면 파티 생성 가능."
+    old = {"combo": "x", "model": "m", "think": False, "prompt": "v1", "steps": "two", "chunk": "c1", "tagPrompt": "v3",
+           "tagTypes": "wide", "retype": True, "step1Tags": "verify-all", "verifyPrompt": "v2",
+           "entitiesRaw": [{"name": "파티", "type": "추상구조"}], "relationshipsRaw": [], "content": "{}",
+           "step1Seconds": 10.0, "step2Seconds": 5.0, "seconds": 20.0, "verifySeconds": 5.0,
+           "step2": [{"entity": "파티", "content": json.dumps({"tags": [{"label": "최소 요구 조건", "confidence": 0.9,
+                      "evidence": "레벨 10이상이 되면 파티 생성", "subject": "파티"}]}, ensure_ascii=False)}],
+           "step1Verify": [], "step2Verify": [{"entity": "파티", "label": "최소 요구 조건", "content": '{"ok": false}'}]}
+    (tmp_path / "rows.jsonl").write_text(json.dumps(old, ensure_ascii=False) + "\n", encoding="utf-8")
+    fixture = tmp_path / "fx.json"
+    fixture.write_text(json.dumps({"chunks": [{"id": "c1", "text": text}]}, ensure_ascii=False), encoding="utf-8")
+    calls = {"tag": 0, "verify": 0}
+
+    def fake_chat(base, model, system, think):
+        assert base == "http://fake"  # 줄 변수가 base를 가리면 안 된다
+        async def chat(user):
+            if system.startswith("[태그 연결]"):
+                calls["tag"] += 1
+                return {"message": {"content": '{"tags": []}'}}
+            if "[태그 확인]" in system:
+                calls["verify"] += 1
+                return {"message": {"content": '{"evidence": "레벨 10이상이 되면 파티 생성", "subject": "파티", "ok": true, "confidence": 0.9}'}}
+            return {"message": {"content": '{"entities": [], "relationships": []}'}}
+        return chat
+
+    import app.extract_worker as worker
+    monkeypatch.setattr(worker, "make_ollama_chat", fake_chat)
+    monkeypatch.setattr(ab, "unload", lambda *a, **k: None)
+    monkeypatch.setattr(ab, "MemorySampler", _NoSampler)
+    ab.run_ab(["m"], [False], 1, tmp_path, base="http://fake", steps=["two"], tag_prompt="v3", reuse_step1=True, step1_tags="verify-all",
+              fixture=fixture, verify_prompt="v3", types="wide", retype=True)
+    rows = [json.loads(l) for l in (tmp_path / "rows.jsonl").read_text(encoding="utf-8").splitlines()]
+    new = rows[-1]
+    assert new["combo"] == "m think=off steps=two tag=v3 types=wide retype=on s1=verify-all vp=v3"
+    assert calls["tag"] == 0 and calls["verify"] == 1 and new["verifyPrompt"] == "v3"
+    assert new["step2"] == old["step2"] and [c["entity"] for c in new["step2Verify"]] == ["파티"]
+    assert new["seconds"] < 20.0 + 5.0  # 이전 확인 시간을 두 번 세지 않음
