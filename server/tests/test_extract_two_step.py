@@ -27,8 +27,10 @@ from app.extract import (
 from app.extract import (
     DEFAULT_TAG_LINK_TYPES,
     TAG_LINK_TYPE_MODES,
+    retype_unknown_abstract,
     rule_mention,
 )
+from app.extract import filter_extraction
 from app.extract import (
     DEFAULT_STEP1_TAGS,
     STEP1_TAG_MODES,
@@ -178,7 +180,7 @@ def test_parse_tag_links_reads_fence_first_and_keeps_subject():
 
 
 def test_tag_link_system_prompt_v2_asks_subject(graph, vocab):
-    assert TAG_PROMPT_VARIANTS == ("v1", "v2")
+    assert TAG_PROMPT_VARIANTS == ("v1", "v2", "v3")
     v1, v2 = tag_link_system_prompt(graph, "v1"), tag_link_system_prompt(graph, "v2")
     assert v2 == tag_link_system_prompt(graph) and "subject" not in v1  # 운영 기본은 v2(T-236), v1은 T-233 그대로
     assert v2.startswith(TAG_LINK_MARK) and '"subject"' in v2 and "[개념] 자체의 규칙" in v2
@@ -186,7 +188,7 @@ def test_tag_link_system_prompt_v2_asks_subject(graph, vocab):
     for name in ("결정석", "주간 보스", "예시"):
         assert name not in v2
     with pytest.raises(ValueError):
-        tag_link_system_prompt(graph, "v3")
+        tag_link_system_prompt(graph, "v4")
 
 
 def test_concept_names_and_subject_matches(graph):
@@ -378,3 +380,27 @@ def test_tag_link_targets_wide_adds_rule_like_items_and_regions_after_systems(vo
     assert TAG_LINK_TYPE_MODES == ("system", "wide") and DEFAULT_TAG_LINK_TYPES in TAG_LINK_TYPE_MODES
     with pytest.raises(ValueError):
         tag_link_targets(ents, [], vocab, "all", text)
+
+
+def test_tag_link_system_prompt_v3_adds_item_table_rules_only(graph):
+    # T-245: v3 = v2 + 표 효과 칸·아이템 효과도 그 개념의 규칙이라는 두 줄. 기본은 v2 그대로
+    v2, v3 = tag_link_system_prompt(graph, "v2"), tag_link_system_prompt(graph, "v3")
+    assert v3.startswith(TAG_LINK_MARK) and '"subject"' in v3 and "[개념] 자체의 규칙" in v3
+    assert "효과 칸" in v3 and "효과 칸" not in v2 and "정해진 시간 동안" in v3
+    assert [x for x in v3.splitlines() if x not in v2.splitlines()] and set(v2.splitlines()) <= set(v3.splitlines())
+    assert tag_link_system_prompt(graph) == v2
+
+
+def test_retype_unknown_abstract_only_in_text_non_vocab(vocab):
+    # T-245 guide-387: 1단계가 "파티"를 추상구조로 내면 목록 밖이라 버려져 2단계가 묻지 못했다
+    text = "레벨 10이상이 되면 파티 생성 혹은 파티장 양도로 파티장이 되어 파티를 이끌 수 있습니다."
+    label = vocab[0]
+    ents = [{"name": "파티", "type": "추상구조"}, {"name": label, "type": "추상구조"},
+            {"name": "지어낸 구조", "type": "추상구조"}, {"name": "레벨", "type": "게임시스템"},
+            {"entity_name": "파티장", "entity_type": "추상구조"}]
+    out = retype_unknown_abstract(ents, vocab, text)
+    assert [e.get("type", e.get("entity_type")) for e in out] == ["게임시스템", "추상구조", "추상구조", "게임시스템", "게임시스템"]
+    assert ents[0]["type"] == "추상구조"  # 입력은 그대로
+    kept, _ = filter_extraction(out, [], vocab)
+    assert "파티" in [e.get("name") for e in kept] and "지어낸 구조" not in [e.get("name") for e in kept]
+    assert [t["name"] for t in tag_link_targets(out, [], vocab)] == ["파티", "레벨", "파티장"]

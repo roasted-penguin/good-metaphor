@@ -396,7 +396,13 @@ TAG_LINK_KEYWORDS = "추상구조"
 # 구절이 누구 이야기인지 정보가 없어 오프라인 규칙(구절 주인 하나·개념 이름 근접)으로는 관문을 지키며 거를 수 없었다.
 # 밤 실측(2026-12-09, tools.ab_extract --steps two --tag-prompt v2 --reuse-step1): 2단계가 더한 연결의 손 판정
 # 정밀도 54% → 76%, 메인 판정("틀린 태그 연결은 없는 연결보다 나쁨")으로 운영 기본을 v2로. EXTRACT_TAG_PROMPT=v1이면 끈다.
-TAG_PROMPT_VARIANTS = ("v1", "v2")
+# v3(T-245) = v2 + 아이템·표 줄 규칙: 표의 이름 칸 다음 효과 칸은 그 이름의 규칙이고, 아이템·재화를 쓸 때 생기는 효과(정해진 시간 동안
+# 배율이 붙음, 확률로 옵션이 바뀜, 횟수가 줄거나 복구됨)도 그 개념의 규칙이라는 줄을 더한다. T-240 wide 실측에서 2단계 v2는
+# 고정본 guide-418(소비 아이템 표)의 "익스트림 골드: 30분간 경험치 획득량 10% 증가"에도 빈 목록을 냈다. 스위치로만 둔다.
+# 실측(2026-12-12 새벽, 고정본만, wide·retype·verify-all·두 호출 일치): 확인 v2와 쓰면 손 표시 분모 11/27(확인이 거의 다 버림),
+# 확인 v3·subject strict와 쓰면 19/27(70%)·규칙 청크 16/17이지만 정밀도 38/48(79%)로 관문 미달. 확인 전(keep) 2단계 몫 정밀도가
+# 약 60%라 더한 연결의 질이 낮다. 홀드아웃은 아직 다 못 쟀다(EVAL_LOG "추출 고정본 재현율").
+TAG_PROMPT_VARIANTS = ("v1", "v2", "v3")
 DEFAULT_TAG_PROMPT = "v2"
 
 
@@ -404,7 +410,8 @@ def tag_link_system_prompt(graph: Mapping[str, Any], variant: str = DEFAULT_TAG_
     """2단계 system 프롬프트: 개념 하나 → 맞는 통제 어휘 라벨 0~2개(JSON). variant는 TAG_PROMPT_VARIANTS."""
     if variant not in TAG_PROMPT_VARIANTS:
         raise ValueError(f"태그 연결 프롬프트 판본은 {', '.join(TAG_PROMPT_VARIANTS)} 중 하나예요: {variant!r}")
-    v2 = variant == "v2"
+    v2 = variant in ("v2", "v3")
+    v3 = variant == "v3"
     return "\n".join([
         f"{TAG_LINK_MARK} 너는 메이플스토리 문서의 게임 개념 하나가 아래 [통제 어휘] 구조 중 무엇과 맞는지 고른다.",
         "근거는 [입력] 글뿐이다. 입력이 그 개념의 규칙·조건·비용·제한을 직접 말할 때만 고른다. 게임 지식으로 짐작하지 않는다.",
@@ -412,6 +419,10 @@ def tag_link_system_prompt(graph: Mapping[str, Any], variant: str = DEFAULT_TAG_
             "근거 구절은 [개념] 자체의 규칙을 말해야 한다. 같은 글에 나온 다른 콘텐츠·아이템·시스템의 규칙이면 고르지 않는다.",
             "[입력]이 [개념]을 이름만 나열하고 규칙을 말하지 않으면 빈 목록을 낸다.",
         ] if v2 else []),
+        *([
+            "표에서 [개념] 이름 칸 바로 다음의 설명·효과 칸은 [개념] 자체의 규칙이다.",
+            "아이템·재화를 쓰거나 얻을 때 생기는 일(정해진 시간 동안 수치가 늘어남, 확률로 옵션이 바뀜, 횟수가 줄거나 복구됨, 조건을 넘어야 씀)도 [개념]의 규칙이다.",
+        ] if v3 else []),
         f"라벨은 목록에 있는 글자 그대로 쓰고 0~{TAG_LINK_MAX}개만 고른다. 맞는 것이 없으면 빈 목록을 낸다.",
         "confidence는 0~1 사이 숫자(입력이 그 구조를 분명히 말하면 0.9 이상, 짐작이면 0.5 이하).",
         "evidence는 그렇게 판단한 입력 구절을 한 글자도 바꾸지 않고 옮긴다(60자 이내).",
@@ -479,6 +490,27 @@ def subject_matches(subject: Any, names: Iterable[str], mode: str = DEFAULT_SUBJ
         elif s == n or _word_in(n, raw) or (n.startswith(s) and n[len(s):] in _GENERIC_SUFFIXES):
             return True
     return False
+
+
+def retype_unknown_abstract(entities: Iterable[Mapping[str, Any]], vocabulary: Iterable[str],
+                            text: str) -> list[Any]:
+    """목록 밖 추상구조 중 이름이 입력 글에 그대로 있는 엔티티를 게임시스템으로 바꾼 엔티티 목록(T-245, 입력은 바꾸지 않음).
+
+    1단계가 글에 나온 게임 개념(guide-387 "파티", guide-407 "공격대")을 추상구조 유형으로 내면 filter_extraction이 목록 밖
+    추상구조로 버려 2단계가 묻지 못했다. 통제 어휘 라벨인 추상구조와 글에 없는 이름(지어낸 구조 이름)은 그대로 둔다
+    (그대로 버려진다, 규칙 9). 스위치(--retype on)로만 쓴다."""
+    vocab = {_norm_name(v) for v in vocabulary}
+    abstract = _norm_type(TAG_ENTITY_TYPE)
+    flat_text = _flat(text)
+    out: list[Any] = []
+    for e in entities:
+        name = _norm_name(_get(e, "entity_name", "name"))
+        if (_norm_type(_get(e, "entity_type", "type")) == abstract and name and name not in vocab
+                and _flat(name) in flat_text):
+            e = dict(e)
+            e["entity_type" if "entity_type" in e else "type"] = "게임시스템"
+        out.append(e)
+    return out
 
 
 def tag_link_user(text: str, entity: Mapping[str, Any]) -> str:
