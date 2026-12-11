@@ -44,6 +44,14 @@ tests/fixtures/ab_extract_tag_labels.json(범위 안 연결 90개 판정)과 대
     .venv/bin/python -m tools.ab_extract --models gemma4:12b --think off --steps two --tag-prompt v2 --step1-tags verify --reuse-step1
 `verify-all`이면 2단계 v2가 고른 연결도 같은 확인을 거친다(verify 줄이 있으면 1단계 확인을 다시 씀). `--verify-prompt v1|v2`는
 확인 프롬프트 판본이고 v1이 아니면 조합 키에 " vp=v2"가 붙는다.
+재현율(T-240): `--tag-types wide`면 2단계가 게임시스템 말고도 규칙처럼 쓰인 아이템·지역·재화(app.extract.rule_mention)를 묻는다
+(조합 키 " types=wide"). `--reuse-step1`이면 keep 줄은 같은 2단계 판본의 system keep 줄에서 1단계 원본과 게임시스템 응답을
+다시 쓰고 넓힌 개념만 새로 부른다. 확인 호출은 같은 청크·같은 확인 판본으로 이미 물은 짝이면 그 응답을 다시 쓴다.
+`--verify-prompt v3`는 근거 구절을 먼저 쓰고 ok를 마지막에 정하는 확인 판본. 표 계산에만 쓰는 두 선택:
+`--subject-match strict`(subject 안에 개념 이름이 낱말로 들 때만, 글자만 겹치면 통과하던 빈틈을 막음), `--agree on|off`(verify-all에서
+1단계 관계와 2단계 연결이 같은 짝은 확인 없이 남김, 운영 기본과 같게 on).
+    .venv/bin/python -m tools.ab_extract --models gemma4:12b --think off --steps two --tag-prompt v2 --step1-tags keep --tag-types wide --reuse-step1
+    .venv/bin/python -m tools.ab_extract --models gemma4:12b --think off --steps two --tag-prompt v2 --step1-tags verify-all --verify-prompt v3 --tag-types wide --reuse-step1
 `--fixture`로 다른 청크 고정본(예: tests/fixtures/ab_extract_chunks_holdout.json, 규칙 고를 때 안 본 청크)을 쓴다.
 """
 from __future__ import annotations
@@ -65,7 +73,8 @@ if str(SERVER_DIR) not in sys.path:
     sys.path.insert(0, str(SERVER_DIR))
 
 from app.extract import (  # noqa: E402
-    DEFAULT_PROMPT, DEFAULT_STEP1_TAGS, DEFAULT_TAG_PROMPT, ENTITY_TYPES, PROMPT_VARIANTS, STEP1_TAG_MODES,
+    DEFAULT_PROMPT, DEFAULT_STEP1_TAGS, DEFAULT_SUBJECT_MATCH, DEFAULT_VERIFY_AGREE, DEFAULT_TAG_LINK_TYPES, DEFAULT_TAG_PROMPT, ENTITY_TYPES,
+    PROMPT_VARIANTS, STEP1_TAG_MODES, SUBJECT_MATCH_MODES, TAG_LINK_TYPE_MODES,
     TAG_LINK_THRESHOLD, TAG_PROMPT_VARIANTS, _examples, _norm_name, _norm_type, build_extraction_config, concept_names,
     DEFAULT_TAG_VERIFY, TAG_VERIFY_VARIANTS, drop_step1_tag_relations, filter_example_copies, filter_extraction, parse_tag_links, parse_tag_verify,
     select_tag_links, step1_tag_relations, tag_link_additions, tag_link_system_prompt, tag_link_targets, tag_link_user,
@@ -449,7 +458,8 @@ def should_abort(err: BaseException) -> bool:
 
 
 def combo_key(model: str, think: bool, prompt: str = DEFAULT_PROMPT, steps: str = "one",
-              tag_prompt: str = "v1", step1_tags: str = "keep", verify_prompt: str = "v1") -> str:
+              tag_prompt: str = "v1", step1_tags: str = "keep", verify_prompt: str = "v1",
+              types: str = "system") -> str:
     """조합 키. v1(기본) 프롬프트·한 단계는 T-413·T-185 결과 줄과 같은 키를 쓰려고 접미사를 붙이지 않는다.
     2단계 프롬프트가 v1이 아니면(T-236, 운영 기본 v2여도) " tag=v2"가 붙는다(한 단계에는 2단계 프롬프트가 없어 붙이지 않음)."""
     key = f"{model} think={'on' if think else 'off'}"
@@ -460,6 +470,8 @@ def combo_key(model: str, think: bool, prompt: str = DEFAULT_PROMPT, steps: str 
     key += f" steps={steps}"
     if tag_prompt != "v1":  # T-233 줄 키를 그대로 두려고 v1 기준
         key += f" tag={tag_prompt}"
+    if types != "system":  # T-240, 게임시스템만(T-238까지)은 접미사 없음
+        key += f" types={types}"
     if step1_tags == "keep":  # T-238, keep(T-236까지)은 접미사 없음
         return key
     key += f" s1={step1_tags}"
@@ -468,12 +480,16 @@ def combo_key(model: str, think: bool, prompt: str = DEFAULT_PROMPT, steps: str 
 
 
 def apply_steps(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], graph: Mapping[str, Any],
-                threshold: float = TAG_LINK_THRESHOLD) -> tuple[list[dict], list[dict], dict[str, Any]]:
+                threshold: float = TAG_LINK_THRESHOLD, subject_mode: str = DEFAULT_SUBJECT_MATCH,
+                agree: bool = False) -> tuple[list[dict], list[dict], dict[str, Any]]:
     """결과 줄 → 지표에 넘길 (엔티티, 관계)와 2단계 정보. 한 단계 줄은 원본 그대로(정보는 빈 dict).
 
     2단계 줄: 1단계 원본에서 예시 베낌을 거르고(filter_example_copies), 2단계 응답마다 parse_tag_links →
     select_tag_links(threshold, 근거 구절 확인, 줄의 tagPrompt가 v2면 subject 확인) → tag_link_additions를 더한다.
-    응답이 JSON이 아니거나 호출이 실패한 개념은 연결 없이 넘어간다. info["links"]는 더한 (개념, 태그) 목록(손 판정 대조)."""
+    응답이 JSON이 아니거나 호출이 실패한 개념은 연결 없이 넘어간다. info["links"]는 더한 (개념, 태그) 목록(손 판정 대조).
+
+    subject_mode(T-240)는 2단계 답·확인 답의 subject 맞추기(subject_matches). agree(T-240)면 verify-all에서 1단계 관계와
+    2단계 연결이 같은 짝(두 호출이 따로 같은 연결을 냄)은 확인을 통과하지 못해도 남긴다."""
     ents, rels = list(row["entitiesRaw"]), list(row["relationshipsRaw"])
     if row.get("steps") != "two":
         return ents, rels, {}
@@ -484,10 +500,17 @@ def apply_steps(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], gr
     mode = row.get("step1Tags") or "keep"  # T-238. 없는 줄은 1단계 관계 그대로
     checked: set[tuple[str, str]] = set()  # verify-all: 확인을 통과한 2단계 연결
     if mode == "verify-all":
-        checked = set(verified_pairs(row, text, vocabulary, graph, threshold, "step2Verify")) | set(
-            verified_pairs(row, text, vocabulary, graph, threshold))
+        checked = set(verified_pairs(row, text, vocabulary, graph, threshold, "step2Verify", subject_mode)) | set(
+            verified_pairs(row, text, vocabulary, graph, threshold, subject_mode=subject_mode))
+    agreed: set[tuple[str, str]] = set()
+    if agree and mode == "verify-all":
+        agreed = set(step1_tag_relations(ents, rels, vocabulary)) & set(
+            step2_pairs(row, text, vocabulary, graph, threshold, subject_mode))
+        checked |= agreed
     if mode != "keep":
-        kept = verified_pairs(row, text, vocabulary, graph, threshold) if mode in ("verify", "verify-all") else []
+        kept = verified_pairs(row, text, vocabulary, graph, threshold, subject_mode=subject_mode) \
+            if mode in ("verify", "verify-all") else []
+        kept = list(dict.fromkeys([*kept, *sorted(agreed)]))
         info["step1Pairs"] = len(step1_tag_relations(ents, rels, vocabulary))
         info["step1Kept"] = len(kept)
         rels = drop_step1_tag_relations(rels, vocabulary, kept)
@@ -502,7 +525,7 @@ def apply_steps(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], gr
             info["callFails"] += 1
             continue
         names = concept_names(call["entity"], graph) if v2 else None
-        picked, why = select_tag_links(items, text, vocabulary, threshold, subject_names=names)
+        picked, why = select_tag_links(items, text, vocabulary, threshold, subject_names=names, subject_mode=subject_mode)
         for k, v in why.items():
             info["why"][k] += v
         if mode == "verify-all":
@@ -518,8 +541,27 @@ def apply_steps(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], gr
     return ents, rels, info
 
 
+def step2_pairs(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], graph: Mapping[str, Any],
+                threshold: float = TAG_LINK_THRESHOLD, subject_mode: str = DEFAULT_SUBJECT_MATCH) -> list[tuple[str, str]]:
+    """줄의 2단계 응답에서 select_tag_links가 고른 짝(개념 정규화 이름, 라벨). 확인과 상관없이(agree 계산용, T-240)."""
+    v2 = (row.get("tagPrompt") or "v1") == "v2"
+    out = []
+    for call in row.get("step2") or []:
+        if call.get("error"):
+            continue
+        try:
+            items = parse_tag_links(call.get("content") or "")
+        except ValueError:
+            continue
+        names = concept_names(call["entity"], graph) if v2 else None
+        picked, _ = select_tag_links(items, text, vocabulary, threshold, subject_names=names, subject_mode=subject_mode)
+        out += [(_norm_name(call["entity"]), p["label"]) for p in picked]
+    return list(dict.fromkeys(out))
+
+
 def verified_pairs(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], graph: Mapping[str, Any],
-                   threshold: float = TAG_LINK_THRESHOLD, field: str = "step1Verify") -> list[tuple[str, str]]:
+                   threshold: float = TAG_LINK_THRESHOLD, field: str = "step1Verify",
+                   subject_mode: str = DEFAULT_SUBJECT_MATCH) -> list[tuple[str, str]]:
     """줄의 확인 응답(field: step1Verify = 1단계 태그 관계, step2Verify = verify-all의 2단계 연결)에서 tag_verified를
     통과한 짝(개념 정규화 이름, 라벨). 응답이 없거나 JSON이 아니거나 호출이 실패한 짝은 남기지 않는다(T-238)."""
     out = []
@@ -530,7 +572,7 @@ def verified_pairs(row: Mapping[str, Any], text: str, vocabulary: Iterable[str],
             ans = parse_tag_verify(call.get("content") or "")
         except ValueError:
             continue
-        if tag_verified(ans, text, concept_names(call["entity"], graph), threshold) is None:
+        if tag_verified(ans, text, concept_names(call["entity"], graph), threshold, subject_mode) is None:
             out.append((_norm_name(call["entity"]), call["label"]))
     return out
 
@@ -701,7 +743,8 @@ def run_one(chat: Any, text: str) -> dict[str, Any]:
 
 
 def run_two(chat: Any, tag_chat: Any, text: str, vocabulary: Iterable[str],
-            prompt: str = DEFAULT_PROMPT, step1: Mapping[str, Any] | None = None) -> dict[str, Any]:
+            prompt: str = DEFAULT_PROMPT, step1: Mapping[str, Any] | None = None,
+            types: str = DEFAULT_TAG_LINK_TYPES, step2_cache: Mapping[str, Mapping[str, Any]] | None = None) -> dict[str, Any]:
     """청크 하나를 두 단계로: run_one(1단계) → 예시 베낌을 거른 뒤 tag_link_targets의 개념마다 tag_chat(2단계).
     시간은 단계별로 남긴다. 베낀 개념은 어차피 버리므로 2단계로 묻지 않는다.
 
@@ -709,7 +752,10 @@ def run_two(chat: Any, tag_chat: Any, text: str, vocabulary: Iterable[str],
     그 밖의 오류(시간 초과 등)는 그 개념의 error로만 남긴다.
 
     step1(같은 청크의 이전 2단계 줄)을 주면 1단계를 다시 부르지 않고 그 원본을 쓴다(--reuse-step1, T-236: 2단계
-    프롬프트만 바꿔 같은 개념으로 비교하고, 밤 시간창을 아낀다). 줄에 step1Reused가 남는다."""
+    프롬프트만 바꿔 같은 개념으로 비교하고, 밤 시간창을 아낀다). 줄에 step1Reused가 남는다.
+
+    types(T-240)는 물을 개념 범위(tag_link_targets). step2_cache(개념 정규화 이름 → 같은 2단계 프롬프트의 이전 응답)에
+    있는 개념은 다시 부르지 않고 그 응답을 쓴다(wide를 잴 때 게임시스템 응답은 이전 줄 그대로, 넓힌 개념만 새로)."""
     import asyncio
 
     if step1 is not None:
@@ -725,7 +771,13 @@ def run_two(chat: Any, tag_chat: Any, text: str, vocabulary: Iterable[str],
         return r
     vocabulary = list(vocabulary)
     ents, rels, _ = filter_example_copies(text, r["entitiesRaw"], r["relationshipsRaw"], prompt)
-    for ent in tag_link_targets(ents, rels, vocabulary):
+    for ent in tag_link_targets(ents, rels, vocabulary, types, text):
+        if step2_cache and ent["name"] in step2_cache:
+            prev = dict(step2_cache[ent["name"]])
+            prev["reused"] = True
+            r["step2"].append(prev)
+            r["step2Seconds"] += float(prev.get("seconds") or 0.0)
+            continue
         t0 = time.monotonic()
         call: dict[str, Any] = {"entity": ent["name"]}
         try:
@@ -745,13 +797,15 @@ def run_two(chat: Any, tag_chat: Any, text: str, vocabulary: Iterable[str],
 
 
 def run_verify(verify_chat: Any, text: str, base: Mapping[str, Any], vocabulary: Iterable[str],
-               graph: Mapping[str, Any], prompt: str = DEFAULT_PROMPT, step2: bool = False) -> dict[str, Any]:
+               graph: Mapping[str, Any], prompt: str = DEFAULT_PROMPT, step2: bool = False,
+               cache: Mapping[tuple[str, str], Mapping[str, Any]] | None = None) -> dict[str, Any]:
     """1단계 태그 관계 확인(T-238): base(같은 청크의 2단계 결과, 1단계·2단계 원본)에서 예시 베낌을 거른 1단계 태그 관계
     짝마다 verify_chat을 부른다. 줄에는 base 원본에 step1Verify(짝마다 응답 원본·시간)를 더하고 시간은 확인 몫을 더한다.
     연결·설정 오류면 abort(줄을 남기지 않음), 그 밖의 오류는 그 짝의 error로만 남긴다(그 짝은 버림).
 
     step2(verify-all)면 2단계 v2가 고른 연결 중 1단계 확인에 없는 짝도 확인해 step2Verify에 남긴다. base에 이미
-    step1Verify가 있으면(같은 청크의 verify 줄) 1단계 확인은 다시 부르지 않는다."""
+    step1Verify가 있으면(같은 청크의 verify 줄) 1단계 확인은 다시 부르지 않는다.
+    cache((개념 정규화 이름, 라벨) → 같은 확인 프롬프트의 이전 응답, T-240)에 있는 짝은 다시 부르지 않는다."""
     import asyncio
 
     r = {k: v for k, v in base.items() if k not in ("combo", "metrics", "step2Info")}
@@ -761,6 +815,12 @@ def run_verify(verify_chat: Any, text: str, base: Mapping[str, Any], vocabulary:
 
     def ask(pairs: Iterable[tuple[str, str]], field: str) -> dict[str, Any] | None:
         for name, label in pairs:
+            if cache and (name, label) in cache:
+                prev = dict(cache[(name, label)])
+                prev.update(entity=name, label=label, reused=True)
+                r[field].append(prev)
+                r["verifySeconds"] += float(prev.get("seconds") or 0.0)
+                continue
             t0 = time.monotonic()
             call: dict[str, Any] = {"entity": name, "label": label}
             try:
@@ -802,7 +862,8 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
            early_stop: bool = True, prompts: Iterable[str] = (DEFAULT_PROMPT,),
            deadline: datetime | None = None, steps: Iterable[str] = ("one",),
            tag_prompt: str = DEFAULT_TAG_PROMPT, reuse_step1: bool = False, step1_tags: str = "keep",
-           fixture: Path = FIXTURE, verify_prompt: str = DEFAULT_TAG_VERIFY) -> None:
+           fixture: Path = FIXTURE, verify_prompt: str = DEFAULT_TAG_VERIFY,
+           types: str = DEFAULT_TAG_LINK_TYPES) -> None:
     """조합마다 청크를 차례로. early_stop이면 파싱 실패가 허용 수를 넘는 순간 그 조합을 멈춘다(관문 탈락 확정).
     느린 맥에서 청크마다 600초 타임아웃을 다 기다리지 않으려고 둔다(T-413).
 
@@ -812,7 +873,11 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
     tag_prompt는 2단계 프롬프트 판본(T-236). reuse_step1이면 2단계 조합에서 같은 모델·thinking·1단계 프롬프트의
     v1 2단계 줄(1단계 성공)이 있는 청크는 그 1단계 원본을 다시 쓴다(없으면 1단계부터).
     step1_tags(T-238, 함수 기본 keep, 명령줄 기본은 운영 기본 verify-all)가 keep이 아니면 2단계 조합에만 쓴다. reuse_step1이면 같은 2단계 판본의 keep 줄을 통째로 다시 쓰고
-    (verify면 확인 호출만 새로), 없으면 두 단계부터 부른다."""
+    (verify면 확인 호출만 새로), 없으면 두 단계부터 부른다.
+
+    types(T-240)가 wide면 조합 키에 " types=wide"가 붙는다. reuse_step1이면 keep 줄은 같은 2단계 판본의 게임시스템만(system)
+    keep 줄에서 1단계 원본과 게임시스템 2단계 응답을 다시 쓰고 넓힌 개념만 새로 묻는다. 확인 호출은 어느 조합이든 같은
+    청크·같은 확인 프롬프트로 이미 한 짝이면 그 응답을 다시 쓴다(같은 짝을 두 번 묻지 않는다)."""
     from app.config import Settings
 
     graph = Settings.from_env().common_graph()
@@ -835,16 +900,31 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
                 unload(other, base)
         for think, prompt, step in [(t, p, st) for t in thinks for p in prompts for st in steps]:
             s1 = step1_tags if step == "two" else "keep"
-            key = combo_key(model, think, prompt, step, tag_prompt, s1, verify_prompt)
+            ty = types if step == "two" else "system"
+            key = combo_key(model, think, prompt, step, tag_prompt, s1, verify_prompt, ty)
             reuse: dict[str, Mapping[str, Any]] = {}
-            src = combo_key(model, think, prompt, "two", "v1" if s1 == "keep" else tag_prompt)
+            step2_cache: dict[str, dict[str, Mapping[str, Any]]] = {}  # 청크 → 개념 → 이전 2단계 응답(T-240)
+            if s1 == "keep" and ty != "system":
+                src = combo_key(model, think, prompt, "two", tag_prompt)
+            else:
+                src = combo_key(model, think, prompt, "two", "v1" if s1 == "keep" else tag_prompt, types=ty)
             if reuse_step1 and step == "two" and src != key:
                 reuse = {r["chunk"]: r for r in _load_rows(rows_path)
                          if r["combo"] == src and not r.get("error") and "entitiesRaw" in r}
-                if s1 == "verify-all":  # 같은 청크의 verify 줄이 있으면 1단계 확인까지 다시 쓴다
+                if s1 == "keep" and ty != "system":
+                    step2_cache = {c: {x["entity"]: x for x in r.get("step2") or [] if not x.get("error")}
+                                   for c, r in reuse.items()}
+                if s1 == "verify-all" and ty == "system":  # 같은 청크의 verify 줄이 있으면 1단계 확인까지 다시 쓴다
                     vkey = combo_key(model, think, prompt, "two", tag_prompt, "verify", verify_prompt)
                     reuse.update({r["chunk"]: r for r in _load_rows(rows_path)
                                   if r["combo"] == vkey and not r.get("error") and "step1Verify" in r})
+            verify_cache: dict[str, dict[tuple[str, str], Mapping[str, Any]]] = {}  # 청크 → 짝 → 이전 확인 응답(T-240)
+            for r in _load_rows(rows_path):
+                if r.get("verifyPrompt", "v1") == verify_prompt and r.get("think") == think:
+                    for f in ("step1Verify", "step2Verify"):
+                        for x in r.get(f) or []:
+                            if not x.get("error") and x.get("content") is not None:
+                                verify_cache.setdefault(r["chunk"], {})[(_norm_name(x["entity"]), x["label"])] = x
             todo = pending_chunks(chunks, _load_rows(rows_path), key)
             fails = sum(1 for r in _load_rows(rows_path) if r["combo"] == key and r.get("error"))
             if not todo or (early_stop and hopeless(fails, limit)):
@@ -877,10 +957,11 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
                         r = {k: v for k, v in reuse[c["id"]].items() if k != "combo"}  # 1단계·2단계 원본 그대로(T-238)
                     else:
                         r = (run_two(chat, tag_chat, c["text"], vocab, prompt,
-                                     reuse.get(c["id"]) if s1 == "keep" else None) if tag_chat
-                             else run_one(chat, c["text"]))
+                                     reuse.get(c["id"]) if s1 == "keep" else None, ty, step2_cache.get(c["id"]))
+                             if tag_chat else run_one(chat, c["text"]))
                     if verify_chat and not r.get("abort"):
-                        r = run_verify(verify_chat, c["text"], r, vocab, graph, prompt, step2=s1 == "verify-all")
+                        r = run_verify(verify_chat, c["text"], r, vocab, graph, prompt, step2=s1 == "verify-all",
+                                       cache=verify_cache.get(c["id"]))
                     if r.get("abort"):
                         print(f"[{key}] {c['id']}: 맥 Ollama 연결·설정 오류라 멈춰요({r['error']}). 줄은 남기지 않았어요.",
                               flush=True)
@@ -888,7 +969,7 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
                         break
                     row = {"combo": key, "model": model, "think": think, "prompt": prompt, "steps": step,
                            "chunk": c["id"], **r,
-                           **({"tagPrompt": tag_prompt, "step1Tags": s1} if step == "two" else {}),
+                           **({"tagPrompt": tag_prompt, "step1Tags": s1, "tagTypes": ty} if step == "two" else {}),
                            **({"verifyPrompt": verify_prompt} if s1 in ("verify", "verify-all") else {})}
                     with rows_path.open("a", encoding="utf-8") as f:
                         f.write(json.dumps(row, ensure_ascii=False) + "\n")
@@ -915,7 +996,8 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
 
 
 def report(out_dir: Path, limit: int | None = None,
-           threshold: float = TAG_LINK_THRESHOLD, fixture: Path = FIXTURE) -> tuple[str, dict, str | None]:
+           threshold: float = TAG_LINK_THRESHOLD, fixture: Path = FIXTURE,
+           subject_mode: str = DEFAULT_SUBJECT_MATCH, agree: bool = False) -> tuple[str, dict, str | None]:
     from app.config import Settings
 
     graph = Settings.from_env().common_graph()
@@ -931,14 +1013,15 @@ def report(out_dir: Path, limit: int | None = None,
             continue
         if not r.get("error"):
             text = chunks[r["chunk"]]["text"]
-            ents, rels, info = apply_steps(r, text, vocab, graph, threshold)
+            ents, rels, info = apply_steps(r, text, vocab, graph, threshold, subject_mode, agree)
             r["metrics"] = chunk_metrics(text, ents, rels, vocab, seeds, examples[r.get("prompt") or DEFAULT_PROMPT], known,
                                          labels, r["chunk"])
             if info:
                 r["step2Info"] = info
         by_combo.setdefault(r["combo"], []).append(r)
-    order = [combo_key(m, t, p, st, tp, s1, vp) for m in MODELS for t in THINKS for p in PROMPT_VARIANTS for st in STEPS
-             for tp in TAG_PROMPT_VARIANTS for s1 in STEP1_TAG_MODES for vp in TAG_VERIFY_VARIANTS]
+    order = [combo_key(m, t, p, st, tp, s1, vp, ty) for m in MODELS for t in THINKS for p in PROMPT_VARIANTS
+             for st in STEPS for tp in TAG_PROMPT_VARIANTS for ty in TAG_LINK_TYPE_MODES for s1 in STEP1_TAG_MODES
+             for vp in TAG_VERIFY_VARIANTS]
     order = list(dict.fromkeys(order))  # 한 단계는 2단계 판본과 상관없이 같은 키
     summaries = {k: summarize(by_combo[k]) for k in order + sorted(set(by_combo) - set(order)) if k in by_combo}
     mem_path = out_dir / "memory.json"
@@ -976,6 +1059,12 @@ def main(argv: list[str] | None = None) -> int:
                     help=f"1단계 태그 관계 처리({','.join(STEP1_TAG_MODES)}, T-238). verify = 관계마다 확인 호출, drop = 2단계만")
     ap.add_argument("--verify-prompt", default=DEFAULT_TAG_VERIFY,
                     help=f"확인 호출 프롬프트 판본({','.join(TAG_VERIFY_VARIANTS)}, T-238). verify·verify-all에만 쓴다")
+    ap.add_argument("--tag-types", default=DEFAULT_TAG_LINK_TYPES,
+                    help=f"2단계로 물을 개념 범위({','.join(TAG_LINK_TYPE_MODES)}, T-240). wide = 규칙처럼 쓰인 아이템·지역·보스·재화도")
+    ap.add_argument("--subject-match", default=DEFAULT_SUBJECT_MATCH,
+                    help=f"subject 맞추기({','.join(SUBJECT_MATCH_MODES)}, T-240, 표 계산에만 쓴다)")
+    ap.add_argument("--agree", default="on" if DEFAULT_VERIFY_AGREE else "off", choices=("on", "off"),
+                    help="verify-all에서 1단계 관계와 2단계 연결이 같은 짝은 확인 없이 남긴다(T-240, 운영 기본과 같게 on, 표 계산에만 쓴다)")
     ap.add_argument("--fixture", default=str(FIXTURE), help="청크 고정본 경로(기본: 규칙 고를 때 쓴 20청크)")
     ap.add_argument("--limit", type=int, default=20)
     ap.add_argument("--full", action="store_true", help="관문 탈락이 확정돼도 끝까지 돌린다(조기 중단 끔)")
@@ -1008,6 +1097,8 @@ def main(argv: list[str] | None = None) -> int:
             ap.error(f"--verify-prompt는 {','.join(TAG_VERIFY_VARIANTS)} 중에서 골라 주세요: {args.verify_prompt}")
         if args.step1_tags not in STEP1_TAG_MODES:
             ap.error(f"--step1-tags는 {','.join(STEP1_TAG_MODES)} 중에서 골라 주세요: {args.step1_tags}")
+        if args.tag_types not in TAG_LINK_TYPE_MODES:
+            ap.error(f"--tag-types는 {','.join(TAG_LINK_TYPE_MODES)} 중에서 골라 주세요: {args.tag_types}")
         if args.tag_prompt not in TAG_PROMPT_VARIANTS:
             ap.error(f"--tag-prompt는 {','.join(TAG_PROMPT_VARIANTS)} 중에서 골라 주세요: {args.tag_prompt}")
         try:
@@ -1017,8 +1108,10 @@ def main(argv: list[str] | None = None) -> int:
         run_ab([m.strip() for m in args.models.split(",") if m.strip()], thinks, args.limit, out_dir, args.ollama,
                early_stop=not args.full, prompts=prompts, deadline=deadline, steps=steps,
                tag_prompt=args.tag_prompt, reuse_step1=args.reuse_step1, step1_tags=args.step1_tags,
-               fixture=Path(args.fixture), verify_prompt=args.verify_prompt)
-    table, _, best = report(out_dir, args.limit, args.tag_threshold, Path(args.fixture))
+               fixture=Path(args.fixture), verify_prompt=args.verify_prompt, types=args.tag_types)
+    if args.subject_match not in SUBJECT_MATCH_MODES:
+        ap.error(f"--subject-match는 {','.join(SUBJECT_MATCH_MODES)} 중에서 골라 주세요: {args.subject_match}")
+    table, _, best = report(out_dir, args.limit, args.tag_threshold, Path(args.fixture), args.subject_match, args.agree == "on")
     print(table)
     print(f"기본값 후보: {best or '없음(관문을 넘은 조합 없음, 지금 기본값 유지)'}")
     return 0

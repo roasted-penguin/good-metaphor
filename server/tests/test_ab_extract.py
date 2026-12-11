@@ -408,17 +408,18 @@ def test_apply_steps_tag_prompt_v2_checks_subject_and_lists_links(vocab, graph):
 
 
 def test_tag_labels_fixture_is_well_formed(vocab):
-    """손 판정 파일(T-236, T-238 홀드아웃 더함): 청크는 고정본·홀드아웃에, 라벨은 통제 어휘에, 같은 (청크, 개념, 태그)는 한 번."""
+    """손 판정 파일(T-236, T-238 홀드아웃, T-240 wide 연결 더함): 청크는 고정본·홀드아웃에, 라벨은 통제 어휘에, 같은 (청크, 개념, 태그)는 한 번."""
     data = json.loads(ab.TAG_LABELS.read_text(encoding="utf-8"))
     tune = {c["id"] for c in json.loads(ab.FIXTURE.read_text(encoding="utf-8"))["chunks"]}
     hold = {c["id"] for c in json.loads(ab.HOLDOUT_FIXTURE.read_text(encoding="utf-8"))["chunks"]}
     labels = data["labels"]
-    assert len(labels) == 143 and sum(x["ok"] for x in labels) == 87
+    assert len(labels) == 173 and sum(x["ok"] for x in labels) == 99
     assert all(x["chunk"] in tune | hold and x["label"] in vocab and isinstance(x["ok"], bool) for x in labels)
     assert {x["from"] for x in labels} == {"2단계 v1", "2단계 v2", "1단계(한 번 추출)", "1단계(2단계 실행)",
-                                          "홀드아웃 2단계 v2(T-238)"}
+                                          "홀드아웃 2단계 v2(T-238)", "고정본 2단계 wide(T-240)", "홀드아웃 2단계 wide(T-240)"}
     held = [x for x in labels if x["chunk"] in hold]
-    assert len(held) == 53 and all(x["from"] == "홀드아웃 2단계 v2(T-238)" for x in held)
+    assert len(held) == 66 and all(x["from"].startswith("홀드아웃 2단계") for x in held)
+    assert all(x["chunk"] in tune for x in labels if x["from"] == "고정본 2단계 wide(T-240)")
     assert len(ab.load_tag_labels()) == len(labels)  # 같은 (청크, 개념, 태그)는 한 번
     assert all(x.get("why") for x in labels if not x["ok"])  # 틀린 것엔 이유
     assert len(ab.load_tag_labels()) == len(labels)
@@ -720,3 +721,96 @@ def test_run_ab_verify_all_reuses_verify_rows(tmp_path):
         assert summaries["m think=off steps=two tag=v2 s1=verify-all vp=v2"]["linkedSystems"] == 2
     finally:
         fake.stop()
+
+
+# ── T-240: 넓힌 개념 범위·subject 엄격·두 호출 일치·확인 v3 ─────────────
+
+
+def test_combo_key_types_suffix():
+    assert ab.combo_key("m", False, steps="two", tag_prompt="v2", types="wide") == "m think=off steps=two tag=v2 types=wide"
+    assert ab.combo_key("m", False, steps="two", tag_prompt="v2", step1_tags="verify-all", verify_prompt="v3",
+                        types="wide") == "m think=off steps=two tag=v2 types=wide s1=verify-all vp=v3"
+    assert ab.combo_key("m", False, steps="two", tag_prompt="v2") == "m think=off steps=two tag=v2"  # system은 그대로
+    assert ab.combo_key("m", False, types="wide") == "m think=off"  # 한 단계엔 2단계가 없다
+
+
+def test_apply_steps_agree_keeps_pairs_both_steps_made(vocab, graph):
+    """agree(T-240): verify-all에서 1단계 관계와 2단계 연결이 같은 짝은 확인에서 떨어져도 남긴다."""
+    text = "몬스터파크는 하루 7회까지 클리어 가능. 레벨 105 이상만 입장."
+    step2 = [{"entity": "몬스터파크", "seconds": 1.0, "content": json.dumps({"tags": [
+        {"label": "기간당 한도", "confidence": 0.9, "evidence": "하루 7회까지", "subject": "몬스터파크"},
+        {"label": "최소 요구 조건", "confidence": 0.9, "evidence": "레벨 105 이상만", "subject": "몬스터파크"}]},
+        ensure_ascii=False)}]
+    no = '{"ok": false, "confidence": 0.1, "evidence": "", "subject": ""}'
+    row = {**_two_row(step2, ents=[{"name": "몬스터파크", "type": "게임시스템"}]), "tagPrompt": "v2",
+           "relationshipsRaw": [{"source": "몬스터파크", "target": "기간당 한도", "description": "하루"},
+                                {"source": "몬스터파크", "target": "단계적 해금", "description": "레벨"}],
+           "step1Tags": "verify-all",
+           "step1Verify": [{"entity": "몬스터파크", "label": "기간당 한도", "content": no},
+                           {"entity": "몬스터파크", "label": "단계적 해금", "content": no}],
+           "step2Verify": [{"entity": "몬스터파크", "label": "최소 요구 조건", "content": no}]}
+    _, rels, _ = ab.apply_steps(row, text, vocab, graph)
+    assert [r["target"] for r in rels if r.get("source") == "몬스터파크"] == []  # 확인 모두 탈락
+    _, rels, info = ab.apply_steps(row, text, vocab, graph, agree=True)
+    assert sorted(r["target"] for r in rels) == ["기간당 한도", "기간당 한도"]  # 1단계 관계 + 2단계 연결(같은 짝)
+    assert info["links"] == [["몬스터파크", "기간당 한도"]]
+    assert ab.step2_pairs(row, text, vocab, graph) == [("몬스터파크", "기간당 한도"), ("몬스터파크", "최소 요구 조건")]
+
+
+def test_run_two_wide_reuses_cached_step2_answers(vocab):
+    async def chat(text):
+        raise AssertionError("1단계를 다시 불렀어요")
+
+    asked = []
+
+    async def tag_chat(user):
+        asked.append(user)
+        return {"message": {"content": '{"tags": []}'}}
+
+    text = "몬스터파크\n무릉도장은 하루 1회 입장 가능."
+    prev = {"entitiesRaw": [{"name": "몬스터파크", "type": "게임시스템"}, {"name": "무릉도장", "type": "지역"}],
+            "relationshipsRaw": [], "content": "{}", "step1Seconds": 100.0}
+    cache = {"몬스터파크": {"entity": "몬스터파크", "content": '{"tags": []}', "seconds": 20.0}}
+    r = ab.run_two(chat, tag_chat, text, vocab, step1=prev, types="wide", step2_cache=cache)
+    assert len(asked) == 1 and "[개념] 무릉도장 (지역)" in asked[0]  # 넓힌 개념만 새로
+    assert [c["entity"] for c in r["step2"]] == ["몬스터파크", "무릉도장"] and r["step2"][0]["reused"] is True
+    assert r["step2Seconds"] >= 20.0
+
+
+def test_run_ab_wide_reuses_system_rows_and_verify_answers(tmp_path):
+    """--tag-types wide --reuse-step1: keep 줄은 system keep 줄의 1단계·게임시스템 2단계를 다시 쓰고 넓힌 개념만 묻는다.
+    verify-all은 같은 확인 판본으로 이미 한 짝을 다시 묻지 않는다."""
+    from tests.test_extract_worker import FakeOllama
+
+    fake = FakeOllama()
+    fake.extraction = {"entities": [{"name": "레벨", "type": "게임시스템"}, {"name": "메이플", "type": "지역"}],
+                       "relationships": [{"source": "레벨", "target": "확률형 강화", "description": "확률"}]}
+    fake.start()
+    try:
+        ab.run_ab(["m"], [False], 1, tmp_path, base=fake.url, steps=["two"], tag_prompt="v2")
+        ab.run_ab(["m"], [False], 1, tmp_path, base=fake.url, steps=["two"], tag_prompt="v2",
+                  step1_tags="verify-all", reuse_step1=True)
+        n = len(fake.chat_calls)
+        ab.run_ab(["m"], [False], 1, tmp_path, base=fake.url, steps=["two"], tag_prompt="v2", types="wide",
+                  reuse_step1=True)
+        new = fake.chat_calls[n:]
+        text0 = json.loads(ab.FIXTURE.read_text(encoding="utf-8"))["chunks"][0]["text"]
+        from app.extract import rule_mention
+        assert len(new) == 1 + int(rule_mention(text0, "메이플"))  # 데움 + (규칙처럼 쓰였으면) 메이플 2단계
+        n = len(fake.chat_calls)
+        ab.run_ab(["m"], [False], 1, tmp_path, base=fake.url, steps=["two"], tag_prompt="v2", types="wide",
+                  step1_tags="verify-all", reuse_step1=True)
+        rows = {r["combo"]: r for r in ab._load_rows(tmp_path / "rows.jsonl")}
+        w = rows["m think=off steps=two tag=v2 types=wide s1=verify-all vp=v2"]
+        assert w["tagTypes"] == "wide" and w["step1Verify"][0].get("reused") is True  # 레벨 → 확률형 강화는 이미 확인
+        verify_calls = [c for c in fake.chat_calls[n:] if c["messages"][0]["content"].startswith(TAG_VERIFY_MARK)]
+        assert len(verify_calls) == len([x for x in w["step1Verify"] + w["step2Verify"] if not x.get("reused")])
+    finally:
+        fake.stop()
+
+
+def test_main_rejects_unknown_tag_types_and_subject_match(tmp_path):
+    with pytest.raises(SystemExit):
+        ab.main(["--tag-types", "all", "--out", str(tmp_path)])
+    with pytest.raises(SystemExit):
+        ab.main(["--report-only", "--subject-match", "loose", "--out", str(tmp_path)])
