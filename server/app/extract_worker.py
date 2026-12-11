@@ -49,6 +49,7 @@ from app import seedmeta
 from app.config import DEFAULT_EXTRACT_STEPS, EXTRACT_STEPS, Settings
 from app.extract import (
     DEFAULT_PROMPT, DEFAULT_STEP1_TAGS, DEFAULT_SUBJECT_MATCH, DEFAULT_TAG_LINK_TYPES, DEFAULT_TAG_PROMPT, DEFAULT_TAG_VERIFY,
+    DEFAULT_VERIFY_AGREE,
     STEP1_TAG_MODES, SUBJECT_MATCH_MODES, TAG_LINK_THRESHOLD, TAG_LINK_TYPE_MODES, build_extraction_config,
     concept_names, drop_step1_tag_relations, filter_example_copies, filter_extraction, merge_tag_links, parse_tag_links,
     parse_tag_verify, select_tag_links, step1_tag_relations, tag_link_additions, tag_link_system_prompt, tag_link_targets,
@@ -613,7 +614,7 @@ def make_ollama_extractor(ollama_url: str, model: str, graph: Mapping[str, Any],
                           threshold: float = TAG_LINK_THRESHOLD, tag_prompt: str = DEFAULT_TAG_PROMPT,
                           step1_tags: str = DEFAULT_STEP1_TAGS, verify_prompt: str = DEFAULT_TAG_VERIFY,
                           tag_types: str = DEFAULT_TAG_LINK_TYPES, subject_match: str = DEFAULT_SUBJECT_MATCH,
-                          agree: bool = False) -> Extractor:
+                          agree: bool = DEFAULT_VERIFY_AGREE) -> Extractor:
     """맥 Ollama `/api/chat`(JSON 모드, 스트리밍 끔)으로 청크 하나를 추출하는 함수.
 
     steps="two"(기본, T-233): 1단계 추출 → 예시 베낌 거름(filter_example_copies) → 게임시스템 개념마다

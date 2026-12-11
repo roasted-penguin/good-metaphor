@@ -53,7 +53,7 @@ EXTRACT_TAG_TYPES = ("system", "wide")
 DEFAULT_EXTRACT_TAG_TYPES = "system"
 EXTRACT_SUBJECT_MATCHES = ("contain", "strict")
 DEFAULT_EXTRACT_SUBJECT_MATCH = "contain"
-DEFAULT_EXTRACT_VERIFY_AGREE = False
+DEFAULT_EXTRACT_VERIFY_AGREE = True  # app.extract.DEFAULT_VERIFY_AGREE와 같아야 한다
 # 서버 순위(T-183). context = LightRAG 맥락 순서(T-142까지), score = 브라우저와 같은 점수식으로 다시 매김(app/rescore.py).
 # 2026-12-09 측정(맥 Ollama bge-m3)에서 score가 평가셋 13 → 26/44, 홀드아웃 11 → 19/39라 기본은 score(되돌리려면 context)
 RANK_MODES = ("context", "score")
@@ -199,7 +199,7 @@ class Settings:
     extract_tag_types: str = DEFAULT_EXTRACT_TAG_TYPES
     # contain | strict(T-240). 2단계 답·확인 답의 subject 맞추기
     extract_subject_match: str = DEFAULT_EXTRACT_SUBJECT_MATCH
-    # verify-all에서 1단계 관계와 2단계 연결이 같은 짝은 확인 호출 없이 남김(T-240)
+    # verify-all에서 1단계 관계와 2단계 연결이 같은 짝은 확인 호출 없이 남김(T-240, 기본 켬)
     extract_verify_agree: bool = DEFAULT_EXTRACT_VERIFY_AGREE
     # 워커가 도는 워크스페이스들. 비우면 (workspace,)
     extract_workspaces: tuple[str, ...] = ()
@@ -287,7 +287,7 @@ class Settings:
             extract_verify_prompt=(env.get("EXTRACT_VERIFY_PROMPT") or DEFAULT_EXTRACT_VERIFY_PROMPT).strip().lower(),
             extract_tag_types=(env.get("EXTRACT_TAG_TYPES") or DEFAULT_EXTRACT_TAG_TYPES).strip().lower(),
             extract_subject_match=(env.get("EXTRACT_SUBJECT_MATCH") or DEFAULT_EXTRACT_SUBJECT_MATCH).strip().lower(),
-            extract_verify_agree=(_parse_bool(env.get("EXTRACT_VERIFY_AGREE")) if env.get("EXTRACT_VERIFY_AGREE")
+            extract_verify_agree=(_parse_bool(env.get("EXTRACT_VERIFY_AGREE")) if (env.get("EXTRACT_VERIFY_AGREE") or "").strip()
                                   else DEFAULT_EXTRACT_VERIFY_AGREE),
             extract_workspaces=_parse_origins(env.get("EXTRACT_WORKSPACES")),
             rank_mode=(env.get("RANK_MODE") or DEFAULT_RANK_MODE).strip().lower(),

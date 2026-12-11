@@ -48,8 +48,8 @@ tests/fixtures/ab_extract_tag_labels.json(범위 안 연결 90개 판정)과 대
 (조합 키 " types=wide"). `--reuse-step1`이면 keep 줄은 같은 2단계 판본의 system keep 줄에서 1단계 원본과 게임시스템 응답을
 다시 쓰고 넓힌 개념만 새로 부른다. 확인 호출은 같은 청크·같은 확인 판본으로 이미 물은 짝이면 그 응답을 다시 쓴다.
 `--verify-prompt v3`는 근거 구절을 먼저 쓰고 ok를 마지막에 정하는 확인 판본. 표 계산에만 쓰는 두 선택:
-`--subject-match strict`(subject가 개념 이름의 앞부분이기만 하면 통과하던 빈틈을 막음), `--agree`(verify-all에서
-1단계 관계와 2단계 연결이 같은 짝은 확인 없이 남김).
+`--subject-match strict`(subject 안에 개념 이름이 낱말로 들 때만, 글자만 겹치면 통과하던 빈틈을 막음), `--agree on|off`(verify-all에서
+1단계 관계와 2단계 연결이 같은 짝은 확인 없이 남김, 운영 기본과 같게 on).
     .venv/bin/python -m tools.ab_extract --models gemma4:12b --think off --steps two --tag-prompt v2 --step1-tags keep --tag-types wide --reuse-step1
     .venv/bin/python -m tools.ab_extract --models gemma4:12b --think off --steps two --tag-prompt v2 --step1-tags verify-all --verify-prompt v3 --tag-types wide --reuse-step1
 `--fixture`로 다른 청크 고정본(예: tests/fixtures/ab_extract_chunks_holdout.json, 규칙 고를 때 안 본 청크)을 쓴다.
@@ -73,7 +73,7 @@ if str(SERVER_DIR) not in sys.path:
     sys.path.insert(0, str(SERVER_DIR))
 
 from app.extract import (  # noqa: E402
-    DEFAULT_PROMPT, DEFAULT_STEP1_TAGS, DEFAULT_SUBJECT_MATCH, DEFAULT_TAG_LINK_TYPES, DEFAULT_TAG_PROMPT, ENTITY_TYPES,
+    DEFAULT_PROMPT, DEFAULT_STEP1_TAGS, DEFAULT_SUBJECT_MATCH, DEFAULT_VERIFY_AGREE, DEFAULT_TAG_LINK_TYPES, DEFAULT_TAG_PROMPT, ENTITY_TYPES,
     PROMPT_VARIANTS, STEP1_TAG_MODES, SUBJECT_MATCH_MODES, TAG_LINK_TYPE_MODES,
     TAG_LINK_THRESHOLD, TAG_PROMPT_VARIANTS, _examples, _norm_name, _norm_type, build_extraction_config, concept_names,
     DEFAULT_TAG_VERIFY, TAG_VERIFY_VARIANTS, drop_step1_tag_relations, filter_example_copies, filter_extraction, parse_tag_links, parse_tag_verify,
@@ -1063,8 +1063,8 @@ def main(argv: list[str] | None = None) -> int:
                     help=f"2단계로 물을 개념 범위({','.join(TAG_LINK_TYPE_MODES)}, T-240). wide = 규칙처럼 쓰인 아이템·지역·보스·재화도")
     ap.add_argument("--subject-match", default=DEFAULT_SUBJECT_MATCH,
                     help=f"subject 맞추기({','.join(SUBJECT_MATCH_MODES)}, T-240, 표 계산에만 쓴다)")
-    ap.add_argument("--agree", action="store_true",
-                    help="verify-all에서 1단계 관계와 2단계 연결이 같은 짝은 확인 없이 남긴다(T-240, 표 계산에만 쓴다)")
+    ap.add_argument("--agree", default="on" if DEFAULT_VERIFY_AGREE else "off", choices=("on", "off"),
+                    help="verify-all에서 1단계 관계와 2단계 연결이 같은 짝은 확인 없이 남긴다(T-240, 운영 기본과 같게 on, 표 계산에만 쓴다)")
     ap.add_argument("--fixture", default=str(FIXTURE), help="청크 고정본 경로(기본: 규칙 고를 때 쓴 20청크)")
     ap.add_argument("--limit", type=int, default=20)
     ap.add_argument("--full", action="store_true", help="관문 탈락이 확정돼도 끝까지 돌린다(조기 중단 끔)")
@@ -1111,7 +1111,7 @@ def main(argv: list[str] | None = None) -> int:
                fixture=Path(args.fixture), verify_prompt=args.verify_prompt, types=args.tag_types)
     if args.subject_match not in SUBJECT_MATCH_MODES:
         ap.error(f"--subject-match는 {','.join(SUBJECT_MATCH_MODES)} 중에서 골라 주세요: {args.subject_match}")
-    table, _, best = report(out_dir, args.limit, args.tag_threshold, Path(args.fixture), args.subject_match, args.agree)
+    table, _, best = report(out_dir, args.limit, args.tag_threshold, Path(args.fixture), args.subject_match, args.agree == "on")
     print(table)
     print(f"기본값 후보: {best or '없음(관문을 넘은 조합 없음, 지금 기본값 유지)'}")
     return 0

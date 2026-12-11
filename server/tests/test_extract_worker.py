@@ -1487,7 +1487,8 @@ def test_worker_step1_tags_drop_keeps_only_step2_links(tmp_path, ollama):
 
 def test_worker_step1_tags_verify_all_also_checks_step2_links(tmp_path, ollama):
     """verify-all: 1단계 태그 관계와 2단계가 고른 연결 모두 확인 호출, 확인을 못 넘은 2단계 연결은 더하지 않는다."""
-    s = make_settings(tmp_path, EXTRACT_OLLAMA_URL=ollama.url, EXTRACT_STEP1_TAGS="verify-all")
+    s = make_settings(tmp_path, EXTRACT_OLLAMA_URL=ollama.url, EXTRACT_STEP1_TAGS="verify-all",
+                      EXTRACT_VERIFY_AGREE="false")  # 두 호출 일치(T-240 기본 켬)는 아래 다른 테스트에서
     text = "스타포스 강화는 확률로 별을 붙인다. 몬스터파크는 하루 7회까지 클리어할 수 있다."
     ew.enqueue(s, COMMON_WS, "doc-a", text)
     _step1_two_tags(ollama, text)
@@ -1544,6 +1545,10 @@ def test_extract_recall_settings_match_extract_and_validate(tmp_path):
     s = make_settings(tmp_path, EXTRACT_TAG_TYPES=" Wide ", EXTRACT_SUBJECT_MATCH="STRICT", EXTRACT_VERIFY_AGREE="true")
     assert (s.extract_tag_types, s.extract_subject_match, s.extract_verify_agree) == ("wide", "strict", True)
     assert make_settings(tmp_path, EXTRACT_VERIFY_AGREE="0").extract_verify_agree is False
+    from app.config import DEFAULT_EXTRACT_VERIFY_AGREE
+    from app.extract import DEFAULT_VERIFY_AGREE
+    assert DEFAULT_EXTRACT_VERIFY_AGREE is DEFAULT_VERIFY_AGREE is True  # 운영 기본 켬(T-240)
+    assert make_settings(tmp_path).extract_verify_agree is True
     assert make_settings(tmp_path, EXTRACT_VERIFY_PROMPT="v3").extract_verify_prompt == "v3"
     with pytest.raises(ValueError, match="EXTRACT_TAG_TYPES"):
         make_settings(tmp_path, EXTRACT_TAG_TYPES="all")

@@ -760,6 +760,12 @@ def parse_tag_verify(content: str) -> dict[str, Any]:
             "evidence": str(data.get("evidence") or "").strip(), "subject": str(data.get("subject") or "").strip()}
 
 
+# 두 호출 일치(T-240): verify-all에서 1단계 관계와 2단계 연결(subject 확인 뒤)이 같은 짝은 두 호출이 따로 같은 연결을 냈으니
+# 확인 호출 없이 남긴다. 실측(고정본 + 홀드아웃, 확인 v2): 맞는 연결 +1(고정본 아케인리버 스페셜 컨텐츠, 확인 v2가 버리던 것),
+# 틀린 연결 +0, 확인 호출 105 → 88회(청크당 약 8초 덜 듦). 운영 기본 켬(EXTRACT_VERIFY_AGREE=false면 T-238 그대로).
+DEFAULT_VERIFY_AGREE = True
+
+
 def tag_verified(answer: Mapping[str, Any], text: str, names: Iterable[str],
                  threshold: float = TAG_LINK_THRESHOLD, subject_mode: str = DEFAULT_SUBJECT_MATCH) -> str | None:
     """확인 답을 쓸지. 쓰면 None, 아니면 버린 이유(not_ok·low·evidence·subject)."""
