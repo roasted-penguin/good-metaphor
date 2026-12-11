@@ -1,6 +1,6 @@
 # 0006 검색을 LightRAG 서버(EC2)로 옮기고, 추출은 로컬 맥에 맡긴다
 
-- 상태: 제안 (2026-09-29). L0 관문(서버 hit@1 ≥ 브라우저 hit@1)을 통과하면 채택으로 바꾼다. 2026-11-22 첫 측정(T-142)은 **미달**(평가셋 26/44 vs 41/44) — 아래 "관문 측정 (2026-11-22, T-142)". 2026-12-09 점수 순위(T-183)로 다시 재도 **미달**(평가셋 26/44 vs 41/44), 서버 기본 순위는 점수로 바꿨다(아래 "점수 순위 (2026-12-09, T-183)"). 2026-12-12 서버 점수 순위를 확장과 같은 e5 벡터로 매기면(T-241, `RESCORE_EMBEDDER=e5`) 평가셋 41/44로 **관문 통과**지만, 지금 서버 기본 대비 1위 회귀가 6문장이라 기본은 그대로 두고 판정을 기다린다(아래 "e5 점수 순위 (2026-12-12, T-241)")
+- 상태: 제안 (2026-09-29). L0 관문(서버 hit@1 ≥ 브라우저 hit@1)을 통과하면 채택으로 바꾼다. 2026-11-22 첫 측정(T-142)은 **미달**(평가셋 26/44 vs 41/44) — 아래 "관문 측정 (2026-11-22, T-142)". 2026-12-09 점수 순위(T-183)로 다시 재도 **미달**(평가셋 26/44 vs 41/44), 서버 기본 순위는 점수로 바꿨다(아래 "점수 순위 (2026-12-09, T-183)"). 2026-12-12 서버 점수 순위를 확장과 같은 e5 벡터로 매기면(T-241, `RESCORE_EMBEDDER=e5`) 평가셋 41/44로 **관문 통과**. 1위 회귀 6문장(모두 브라우저도 틀림)·새로 맞힘 33으로, 메인 판정에 따라 **서버 기본을 e5 + 그래프 전체 후보로 바꿨다**(아래 "e5 점수 순위 (2026-12-12, T-241)"). 관문 정의 재검토는 제안 상태
 - 설계: [architecture-lightrag.md](../architecture-lightrag.md)
 - 영향: 0002(브라우저 안 임베딩)는 오프라인 대체 경로로 격하, 0005(제공자 레지스트리)는 서버로 이동, 0001·0003·0004는 유지
 
@@ -103,13 +103,14 @@ T-142 "다음 수단" 1·2를 한 번에 했다. 서버가 LightRAG에서 개체
 - **평가셋은 브라우저 조정에 쓰인 문장이라 서버에 불리하다.** 태그 예문·감점·별칭 가산 값(T-113~T-230)을 e5-base 점수를 보며 이 문장들에 맞춰 왔다. 그래서 홀드아웃을 나란히 적는다(판정 2026-11-22). 홀드아웃에서도 서버가 브라우저보다 낮다(19 vs 27/39). 홀드아웃마저 지므로 격차를 평가셋 맞춤 탓만으로 볼 수는 없다.
 - **맥락 순서보다는 확실히 낫다**: 평가셋 13 → 26(점수만 맞힘 16, 맥락만 맞힘 3: Leverage 영어 문장, "스타포스 누르다가 장비가 파괴됐다", "강화 몇 번 더 하다 결국 터졌네"), 홀드아웃 11 → 19(점수만 10, 맥락만 2). 그래서 **서버 기본을 `RANK_MODE=score`·`QUERY_MODE=sentence`로 바꿨다**(되돌리려면 `RANK_MODE=context QUERY_MODE=keywords`). 그래프가 노드 51개(T-142) → 159개로 늘면서 맥락 순서 결과가 26 → 13/44로 떨어진 것도 이유다.
 - 점수 순위에서는 질의(문장·키워드)와 후보 모음(LightRAG 80개·그래프 전체)이 결과를 바꾸지 않았다. 1위 노드가 늘 LightRAG 맥락 안에 있어서, 지금 그래프 크기에서는 LightRAG가 순위에 보태는 것이 없다. 문장 질의는 호버당 Gemini 호출이 하나 줄고(키워드 LLM 없음) 통제 어휘 밖 키워드도 생기지 않아 기본으로 골랐다.
+- **2026-12-12 후속 판정(T-241, 메인)**: 점수 순위의 임베딩을 확장과 같은 e5-base q8(WASM)로, 후보 모음을 그래프 전체로 바꿔 서버 기본으로 삼는다(`RESCORE_EMBEDDER=e5`, `RESCORE_POOL=graph`). 평가셋 26 → 41/44, 홀드아웃 19 → 27/39, 1위 회귀 6문장은 새 작업으로. 측정과 회귀 문장은 아래 "e5 점수 순위".
 
 **남은 격차의 원인(오프라인 가중치 훑기, 기본값에는 안 씀)**
 - bge-m3에서는 직접 유사도가 약하다. 같은 점수식에서 직접만 22/44, 0.7/0.3 24, 0.45/0.55 26, 0.3/0.7·0.2/0.8 29, 0.1/0.9 28이다. 홀드아웃은 18~19로 거의 그대로다. 태그만(직접 0)은 37/44·홀드아웃 28/39로 보이지만, 같은 태그 노드가 모두 동점이 되어 그래프 순서로 1위가 정해진 값이라 의미가 없다.
 - 별칭 가산을 0.15로 올려도 27/44다. 틀린 은어 문장("17성에서 터져서", "강화 몇 번 더 하다 결국 터졌네")은 별칭 목록에 없는 말이라 가산과 상관없다.
 - 다음 수단 후보: (1) bge-m3 기준으로 가중치·감점을 따로 두는 서버용 `retrieval`(브라우저 값과 분리, 홀드아웃으로 고름), (2) 서버도 e5-base로 임베딩해 브라우저와 같은 벡터 공간에서 점수 매기기(그러면 서버 검색은 브라우저와 같아지고, 서버가 보태는 것은 LightRAG 그래프 이웃뿐이다), (3) 관문 정의 다시 보기(서버 채택 이유가 검색 품질이 아니라 그래프 확장·추출이라면).
 
-## e5 점수 순위 (2026-12-12, T-241): 브라우저와 같은 벡터면 관문 통과, 기본은 그대로
+## e5 점수 순위 (2026-12-12, T-241): 브라우저와 같은 벡터면 관문 통과, 서버 기본으로 채택
 
 T-183 "다음 수단" (2)를 했다. 격차의 원인은 임베더였다. 점수식·가중치·태그 예문은 e5-base q8 점수를 보며 맞춘 값이라, 같은 점수식이라도 bge-m3 벡터에서는 맞지 않는다.
 
@@ -117,7 +118,7 @@ T-183 "다음 수단" (2)를 했다. 격차의 원인은 임베더였다. 점수
 - 파이썬 onnxruntime 1.32(네이티브 CPU): 코사인 최소 0.939, 평균 0.970. Node transformers.js(onnxruntime-node)와는 벡터가 같다(코사인 1.0000). 그래프 최적화 수준을 바꿔도 맞지 않는다. 네이티브와 WASM의 int8 행렬곱 커널이 다른 것으로 본다(ADR 0011의 "Node와 브라우저가 다르다"가 이것이다).
 - Node에서 onnxruntime-web(WASM, 스레드 1개, 확장과 같은 판본 `1.31.0-dev.20260914-8d85527a0`) + `@huggingface/tokenizers` 0.2.0 + transformers.js와 같은 순서의 풀링·정규화: **179개 모두 비트 단위로 같다.** 평가 문장 108개 질의 벡터도 transformers.js 토크나이저로 만든 것과 모두 같고, 512토큰 자르기도 같다.
 
-**구현(`RESCORE_EMBEDDER=e5`, 기본은 `index` 그대로).** `server/e5/embed.mjs`(Node 보조 프로세스, 표준 입출력 한 줄씩)가 질의를 임베딩하고, 그래프 글은 확장 미리 계산 벡터(`extension/data/vectors/maplestory.json`, embedderId·passagePrefix가 admin.json과 같을 때만, 키 sha1(글))를 쓴다. 없는 글만 보조 프로세스로 임베딩한다(지금은 노드가 안 쓰는 태그 7개뿐). 접두어(`query: `·`passage: `)와 모델 확인은 admin.json `embedding`에서 읽는다. `debug.embedderId`는 `wasm:Xenova/multilingual-e5-base@q8`. 도커는 `e5` 대상(`SERVER_TARGET=e5`)에서만 Node·의존성·모델이 들어간다.
+**구현(`RESCORE_EMBEDDER=e5`, 판정 뒤 기본).** `server/e5/embed.mjs`(Node 보조 프로세스, 표준 입출력 한 줄씩)가 질의를 임베딩하고, 그래프 글은 확장 미리 계산 벡터(`extension/data/vectors/maplestory.json`, embedderId·passagePrefix가 admin.json과 같을 때만, 키 sha1(글))를 쓴다. 없는 글만 보조 프로세스로 임베딩한다(지금은 노드가 안 쓰는 태그 7개뿐). 접두어(`query: `·`passage: `)와 모델 확인은 admin.json `embedding`에서 읽는다. `debug.embedderId`는 `wasm:Xenova/multilingual-e5-base@q8`. 도커는 `e5` 대상(판정 뒤 기본)에만 Node·의존성·모델이 들어가고, `app` 대상(`SERVER_TARGET=app`)은 서버만이다.
 
 **잰 조건.** `server/tools/rescore_eval.py`(서버와 같은 `make_rescorer`·`LightRAGRetriever`, HTTP·비유 LLM 없음, 평가 도구 scoreCases와 같은 셈). bge-m3는 맥 로컬 Ollama(127.0.0.1)로 새로 시드한 인덱스(그래프 2026.11.29-1, 엔티티 186·관계 320), 02:22~. 지금 서버 기본(bge-m3 점수 + 문장, LightRAG 80개)이 T-183 결과(26·9·19)와 그대로 같았다. "파이썬 네이티브" 두 줄은 같은 점수 함수(`rescore.score_nodes`)를 부르는 오프라인 스크립트로 쟀고 서버 설정으로 만들지 않았다.
 
@@ -134,21 +135,23 @@ T-183 "다음 수단" (2)를 했다. 격차의 원인은 임베더였다. 점수
 
 음성 문장은 모두 6/6. e5 그래프 전체는 문장 108개의 상위 3개가 브라우저와 같은 벡터로 낸 결과와 모두 같다. LightRAG 80개 후보 모음도 1위를 바꾸지 않았다(1위가 늘 모음 안). 홀드아웃 hit@3만 31 → 32로, 모음이 경쟁 노드 하나를 빼서다. 관문 줄(평가 도구 `gateLine`에 위 값을 넣음): `관문: 서버 hit@1 41/44 (wasm:Xenova/multilingual-e5-base@q8) vs 브라우저 41/44 (Xenova/multilingual-e5-base@q8 · 브라우저) → 통과`, 홀드아웃 `27/39 vs 27/39 → 통과`. HTTP 경로(`npm run eval -- --server`)로는 재지 않았다(비유 LLM 호출 108번이 필요하고 순위는 같은 함수다).
 
-**e5로 바꾸면 지금 서버 기본에서 1위로 맞던 6문장이 틀린다**(모두 브라우저도 틀리는 문장, 새로 맞히는 문장은 33).
-- [평가셋] "본사가 받은 품질 인증 덕분에 자회사들도 입찰에서 가산점을 받는다." union_link → starforce
-- [평가셋] "Learning to code takes steady practice every day; cramming on weekends doesn't work." trait → level_exp(1·2위 차 0.0004)
-- [홀드아웃] "On a film set, the director guides the actors, the camera operator frames each shot, and the editor cuts the footage." party → hunting
-- [홀드아웃] "시중에 풀린 현금이 몇 년 새 두 배로 늘자 커피 한 잔 값이 눈에 띄게 올랐다." meso_inflation → auction
-- [홀드아웃] "At a busy pizza shop, one worker takes orders, another stretches the dough, and a third drives the deliveries." party → multi_kill(LightRAG 모음) / drop_meso_rate(그래프 전체)
-- [홀드아웃] "The central bank flooded the economy with newly created money, and a year later nearly every price tag in town had crept up." meso_inflation → starforce
+**e5로 바꾸면 지금 서버 기본(bge-m3)에서 1위로 맞던 6문장이 틀린다**(전 1위 → 새 1위, 모두 브라우저도 틀리는 문장, 새로 맞히는 문장은 33).
+1. [평가셋] "본사가 받은 품질 인증 덕분에 자회사들도 입찰에서 가산점을 받는다." union_link → starforce
+2. [평가셋] "Learning to code takes steady practice every day; cramming on weekends doesn't work." trait → level_exp(1·2위 차 0.0004)
+3. [홀드아웃] "On a film set, the director guides the actors, the camera operator frames each shot, and the editor cuts the footage." party → hunting
+4. [홀드아웃] "시중에 풀린 현금이 몇 년 새 두 배로 늘자 커피 한 잔 값이 눈에 띄게 올랐다." meso_inflation → auction
+5. [홀드아웃] "At a busy pizza shop, one worker takes orders, another stretches the dough, and a third drives the deliveries." party → drop_meso_rate(그래프 전체, 새 기본) / multi_kill(LightRAG 모음)
+6. [홀드아웃] "The central bank flooded the economy with newly created money, and a year later nearly every price tag in town had crept up." meso_inflation → starforce
 
-**판정(이 작업 안에서)**
-- 회귀 0 원칙에 따라 **서버 기본은 `RESCORE_EMBEDDER=index` 그대로 둔다.** e5는 설정 하나로 켤 수 있게만 했다. 기본을 바꿀지는 메인 판정이다. 바꾸면 위 6문장은 브라우저 쪽 검색 조정 작업(가드에 없는 문장)으로 따로 다룬다.
+**판정(2026-12-12, 메인)**
+- **서버 기본을 `RESCORE_EMBEDDER=e5`, `RESCORE_POOL=graph`로 바꾼다.** 근거는 사용자 원칙 "조정 때 회귀는 문장별로 보이고, 순이익이 크면 바꾸되 틀려진 건 새 작업으로"다. +33/−6이고 6문장 모두 브라우저도 틀리는 문장이라, 바꾸면 서버 검색 = 브라우저 검색이 된다. 위 6문장은 새 작업으로 다룬다(검색 조정, 브라우저와 서버에 같이 적용).
+- 후보 모음은 `graph`. LightRAG 모음과 hit@1이 같고, 호버 검색이 맥 Ollama(LightRAG 질의의 bge-m3 임베딩)를 부르지 않는다(규칙 8). 검색 인덱스(시드)는 지금처럼 있어야 서버가 검색을 연다.
+- 되돌림: `RESCORE_EMBEDDER=index RESCORE_POOL=lightrag`(도커는 `SERVER_TARGET=app`도), T-142 방식까지는 `RANK_MODE=context QUERY_MODE=keywords`.
+- **e5 준비가 안 된 곳**(node·모델·node_modules 없음, 예: `app` 대상 이미지, CI): 검색이 503("검색 모델이 아직 준비되지 않았어요.")이고 `/health`의 `rank`가 `ready: false`와 할 일을 보인다. bge-m3로 몰래 바꾸지 않는다. 순위가 브라우저와 달라지는데(평가셋 41 → 26/44) 응답만으로는 알 수 없어서다. LightRAG도 열지 않는다.
 - 서버용 가중치(bge 0.3/0.7)는 평가셋 +3이지만 홀드아웃이 1 줄고 회귀 1(중앙은행 문장)이라 채택하지 않는다.
 - 파이썬 네이티브 onnxruntime은 의존성이 가장 작지만(onnxruntime·tokenizers 약 95MB) 브라우저와 벡터가 달라 1위가 흔들린다(e5 WASM 대비 평가셋 −1, 회귀 7). 이 그래프의 1·2위 차가 0.001~0.002인 문장이 많아서다(T-150).
 
-**의존성 크기(e5 대상 이미지, `app` 대상에는 안 들어감)**: Node 22 실행 파일 약 120MB(node:22-slim에서 복사), onnxruntime-web·토크나이저와 하위 의존성 약 23MB(WASM 실행 세 파일만 남김), 모델 `model_quantized.onnx` 279MB + 토크나이저 17MB(Hugging Face 커밋 `1ec9243` 고정, sha256 확인). 합쳐 약 420MB. 실행 메모리는 맥에서 보조 프로세스 약 170MB(RSS), 준비 약 1.7초, 질의 한 문장 약 0.12초(M2 Pro, 스레드 1개). t4g.medium(4GB)에서는 따로 재야 한다. 도커 빌드는 이 맥에서 도커 데몬이 꺼져 있어 돌려 보지 않았다.
+**의존성 크기와 실행 비용(2026-12-12 도커로 잼, 맥 Docker 24 arm64)**: `docker compose build` 성공. `docker images` 기준 `app` 대상 435MB, `e5` 대상 875MB(+440MB). 늘어난 것은 Node 22 실행 파일 122MB(node:22-slim에서 복사), onnxruntime-web·토크나이저와 하위 의존성 23MB(WASM 실행 세 파일만 남김), 모델 폴더 283MB(`model_quantized.onnx` 279MB + 토크나이저, Hugging Face 커밋 `1ec9243` 고정, sha256 확인). 컨테이너에서 해시 임베딩으로 시드한 뒤 `docker compose up`: `/health`는 200이고 `rank`가 `{"mode":"score","embedder":"e5","pool":"graph","ready":true}`, `/v1/analogy`는 키가 없어 503 `{"error":"서버에 AI 키가 설정되지 않았어요."}`(검색 전 단계). 그래서 검색은 컨테이너 안에서 서버의 `make_rescorer`로 따로 돌렸고, 평가 문장 108개의 상위 3개가 맥 결과와 모두 같았다(그래프 글 7개 + 질의 108개 18.5초, 한 문장 약 0.15초). **보조 프로세스 메모리는 리눅스에서 최대 약 1.6GB(VmHWM), 모델을 읽은 뒤 약 1.2~1.5GB**다(WASM 메모리는 줄지 않는다. `enableCpuMemArena: false`·적재 뒤 GC로도 최대치가 1.46GB 정도로만 줄어 넣지 않았다). 맥에서 잰 170MB(`ps` RSS)는 WASM 메모리를 다 세지 못한 값이었다. t4g.medium(4GB)에는 서버(약 50MB + LightRAG)와 함께 들어가지만 여유가 크지 않아 배포(L0) 때 다시 본다.
 
-**관문 정의에 대한 제안(제안, 메인 판정 대기)**
+**관문 정의에 대한 제안(제안 그대로, 판정 안 됨)**
 - e5로는 서버 검색이 브라우저 검색과 같아져 관문(서버 hit@1 ≥ 브라우저 hit@1)이 정의상 통과한다. 그러면 관문은 "서버가 검색에서 나을 것"이 아니라 "서버로 옮겨도 검색이 나빠지지 않을 것"만 잰다. 서버 채택 이유는 검색 품질이 아니라 그래프 확장(맥 추출로 노드가 1,000개 규모로 자람)과 서버 쪽 캐시·한도다. 그래서 관문을 "같은 그래프에서 서버 hit@1 ≥ 브라우저 hit@1, 그리고 그래프가 커진 뒤(추출 노드 포함) 서버 홀드아웃 hit@1이 지금 브라우저 값 이상"처럼 두 단계로 나누기를 제안한다.
-- e5 + 후보 모음 `graph`면 호버 검색이 맥(Ollama)을 전혀 부르지 않는다(규칙 8에 맞다). 지금 기본(LightRAG 모음)은 LightRAG 질의 임베딩 때문에 호버마다 맥의 bge-m3를 부른다. 그래프가 작은 동안은 LightRAG 모음이 1위를 바꾸지 않으므로, e5를 켤 때 `RESCORE_POOL=graph`를 함께 쓰는 것도 판단 거리다.
