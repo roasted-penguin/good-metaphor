@@ -513,16 +513,100 @@ def retype_unknown_abstract(entities: Iterable[Mapping[str, Any]], vocabulary: I
     return out
 
 
-def tag_link_user(text: str, entity: Mapping[str, Any]) -> str:
-    """2단계 user 글: 청크 원문 + 물을 개념(이름·유형·1단계 설명)."""
+# 개념이 나온 줄 단서(T-246, 스위치). 2단계가 같은 청크의 다른 소제목 아래 규칙을 근거로 고르는 일이 있었다(고정본 guide-458:
+# "보스 파티 모집"을 물었는데 위 절의 "캐릭터당 일주일에 최대 12개의 주간 보스" 구절을 냄). 이름이 나온 줄과 그다음 줄을 따로 보여
+# 그 개념의 절을 먼저 보게 한다. 근거 거름(원문에 그대로 있음·subject 확인)은 그대로다.
+NAME_LINES_MAX = 8
+
+
+def name_lines(text: str, name: str, limit: int = NAME_LINES_MAX) -> list[str]:
+    """name(공백 무시)이 나오는 줄과 그다음 비지 않은 줄(표·목록에서 이름 줄 다음 설명 줄)을 글 순서대로, 겹치지 않게 limit줄까지."""
+    key = _flat(_norm_name(name))
+    lines = [x.strip() for x in str(text or "").splitlines() if x.strip()]
+    if not key:
+        return []
+    pick: list[int] = []
+    for i, line in enumerate(lines):
+        if key in _flat(line):
+            pick += [j for j in (i, i + 1) if j < len(lines) and j not in pick]
+    return [lines[j] for j in sorted(pick)][:limit]
+
+
+def tag_link_user(text: str, entity: Mapping[str, Any], with_name_lines: bool = False) -> str:
+    """2단계 user 글: 청크 원문 + 물을 개념(이름·유형·1단계 설명). with_name_lines(T-246)면 개념 이름이 나온 줄을 덧붙인다."""
     name = _get(entity, "name", "entity_name") or ""
     etype = _get(entity, "type", "entity_type") or ""
     desc = _get(entity, "description") or ""
+    hint = name_lines(text, str(name)) if with_name_lines else []
     return "\n".join([
         "[입력]", str(text), "",
         f"[개념] {name} ({etype})" + (f": {desc}" if desc else ""),
         "(개념 설명은 1단계 추출이 쓴 참고일 뿐이다. 근거는 [입력]에서만 찾는다.)",
+        *(["", "[개념이 나온 줄] (근거는 이 줄들이 속한 절에서 먼저 찾는다. 다른 절의 규칙은 [개념]의 규칙이 아니다)", *hint]
+          if hint else []),
     ])
+
+
+# 놓친 게임시스템 다시 묻기(gleaning, T-246, 스위치). 1단계가 글이 규칙을 직접 말하는 게임시스템을 아예 뽑지 않으면(고정본 patch-746
+# "데일리 기프트 개편" 절, patch-799 흔적 복구) 2단계가 물을 대상이 없다. LightRAG의 gleaning(빠진 엔티티를 한 번 더 묻기)처럼
+# 1단계 뒤 한 번 더 묻되, 이름이 글에 그대로 있고 근거 구절이 원문에 그대로 있는 것만, 이미 뽑은 이름은 빼고 GLEAN_MAX개까지
+# 게임시스템으로 더한다. 더한 개념은 2단계 태그 연결·확인을 똑같이 거친다(규칙 1·9: 태그는 2단계에서만, 목록 밖은 버림).
+GLEAN_MARK = "[빠진 게임시스템]"  # system 프롬프트 첫머리 표지(테스트 가짜 Ollama가 알아본다)
+GLEAN_MAX = 3
+
+
+def glean_system_prompt() -> str:
+    """놓친 게임시스템 다시 묻기 system 프롬프트(T-246). 태그 목록은 넣지 않는다(태그는 2단계가 고른다)."""
+    return "\n".join([
+        f"{GLEAN_MARK} 너는 메이플스토리 문서에서 앞선 추출이 빠뜨린 게임시스템을 찾는다.",
+        "근거는 [입력] 글뿐이다. 글이 그 시스템의 규칙·작동 방식(조건, 한도, 확률, 횟수, 기간, 쌓이는 보상, 해금, 비용)을 직접 말할 때만 고른다.",
+        "[이미 뽑은 개념]에 있는 것과 그 일부·하위 항목은 고르지 않는다.",
+        "이름만 나오거나 목차·보상 목록·UI 버튼·지역 이름 줄에만 나오면 고르지 않는다. 게임 지식으로 짐작하지 않는다.",
+        "name은 입력에 쓰인 글자 그대로 쓴다(그 시스템을 다루는 제목·소제목의 이름을 먼저).",
+        "evidence는 그 규칙을 말하는 입력 구절을 한 글자도 바꾸지 않고 옮긴다(60자 이내).",
+        f"0~{GLEAN_MAX}개만 고르고, 없으면 빈 목록을 낸다.",
+        'JSON 객체 하나만 출력한다: {"systems": [{"name": "...", "evidence": "..."}]}',
+    ])
+
+
+def glean_user(text: str, names: Iterable[str]) -> str:
+    """놓친 게임시스템 user 글: 청크 원문 + 이미 뽑은 개념 이름."""
+    got = [str(n) for n in names if str(n or "").strip()]
+    return "\n".join(["[입력]", str(text), "", "[이미 뽑은 개념]", ", ".join(got) if got else "(없음)"])
+
+
+def parse_glean(content: str) -> list[dict[str, str]]:
+    """놓친 게임시스템 응답 → [{"name", "evidence"}](모양만 맞춘 원본). JSON이 아니면 ValueError."""
+    raw = str(content or "").strip()
+    m = re.search(r"\{.*\}", raw, re.S)
+    if not m:
+        raise ValueError("JSON 객체가 없어요")
+    data = json.loads(m.group(0))
+    items = data.get("systems") if isinstance(data, Mapping) else None
+    if not isinstance(items, list):
+        raise ValueError("systems 목록이 없어요")
+    return [{"name": str(x.get("name") or ""), "evidence": str(x.get("evidence") or "")}
+            for x in items if isinstance(x, Mapping)]
+
+
+def glean_entities(items: Iterable[Mapping[str, Any]], text: str, entities: Iterable[Mapping[str, Any]],
+                   vocabulary: Iterable[str], limit: int = GLEAN_MAX) -> list[dict[str, str]]:
+    """parse_glean 결과에서 더할 게임시스템 엔티티: 이름과 근거 구절이 원문에 공백 무시로 그대로 있고, 통제 어휘 라벨이 아니고,
+    이미 뽑은 엔티티 이름(공백 무시)과 같지 않은 것만, 이름 하나에 한 번, limit개까지. 설명은 근거 구절."""
+    flat_text = _flat(text)
+    seen = {_flat(_norm_name(_get(e, "entity_name", "name"))) for e in entities}
+    vocab = {_flat(_norm_name(v)) for v in vocabulary}
+    out: list[dict[str, str]] = []
+    for x in items:
+        name = _norm_name(x.get("name"))
+        key, ev = _flat(name), _flat(x.get("evidence"))
+        if not key or not ev or key in seen or key in vocab or key not in flat_text or ev not in flat_text:
+            continue
+        seen.add(key)
+        out.append({"name": name, "type": "게임시스템", "description": str(x.get("evidence") or "").strip()})
+        if len(out) >= limit:
+            break
+    return out
 
 
 # 2단계로 물을 개념 범위(T-240). system = 게임시스템만(T-233~T-238). wide = 게임시스템 + 다른 게임 개념 유형(아이템·지역·보스·재화)
