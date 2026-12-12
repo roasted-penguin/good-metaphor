@@ -235,3 +235,31 @@ test('check 식당: 블로그 + 커뮤니티 교차 확인은 통과(sourceKind 
   assert.ok(ok.warns.includes('storeNameReview'), ok.warns);
   assert.ok(solo.fails.includes('communityUncorroborated'), solo.fails);
 });
+
+/* ───── T-248: 장면 출처 넓히기·받지 않는 공공 사이트·자동 요청 차단 ───── */
+
+test('classifySource 식당(T-248): 위키백과 글(/wiki/)은 커뮤니티 site wikipedia, 편집·검색 주소와 메이플은 밖', () => {
+  const k = u => classifySource(u, 'restaurant');
+  assert.deepEqual(k('https://ko.wikipedia.org/wiki/%EA%B1%B0%EB%9E%98_%EC%8A%A4%ED%83%AC%ED%94%84'), { kind: 'community', site: 'wikipedia' });
+  assert.equal(k('https://ko.wikipedia.org/w/index.php?title=x&action=edit'), null, 'robots가 막는 /w/');
+  assert.equal(k('https://en.wikipedia.org/wiki/Course_(food)'), null, '한국어판만');
+  assert.equal(classifySource('https://ko.wikipedia.org/wiki/x', 'maplestory'), null, '메이플 정책에는 없음');
+  // 위키백과 + 브런치 = 서로 다른 커뮤니티 사이트 2곳
+  assert.equal(corroboration(['https://ko.wikipedia.org/wiki/x', 'https://brunch.co.kr/@a/1'].map(k)).corroborated, true);
+});
+
+test('classifySource(T-248): refused 호스트는 공식 접미사(.go.kr)에 걸려도 받지 않는다(한국소비자원 robots 전체 금지)', () => {
+  assert.equal(classifySource('https://www.kca.go.kr/home/main.do', 'restaurant'), null);
+  assert.deepEqual(checkNodeSources({ sources: ['https://www.kca.go.kr/x'] }, 'restaurant'), ['sourceNotAllowed:https://www.kca.go.kr/x']);
+  assert.equal(classifySource('https://www.mfds.go.kr/x', 'restaurant').kind, 'official', '다른 .go.kr은 그대로');
+});
+
+test('check(T-248): 출처가 403이면 sourceBlocked로 실패(자동 요청 차단, 200 필수 규칙 그대로)', async () => {
+  const cf = { get: async url => (url.includes('namu') ? { ok: false, status: 403, url } : { ok: true, status: 200, url, html: SUPPORT }) };
+  const [r] = await runCheck([cand({ sources: [OFF, NAMU] })], sourceProber(cf, maple));
+  assert.equal(r.status, 'fail');
+  assert.ok(r.fails.includes('sourceBlocked'), r.fails);
+  assert.ok(r.notes.some(n => /403/.test(n)), r.notes);
+  // 공식 출처는 200이어도 막힌 커뮤니티 출처를 빼고 통과시키지 않는다(읽지 못한 출처를 근거로 남기지 않음)
+  assert.equal(r.fails.includes('sourceStatus'), false);
+});
