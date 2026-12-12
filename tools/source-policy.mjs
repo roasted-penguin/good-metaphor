@@ -2,7 +2,7 @@
 // 말풍선 출처 줄이 같은 파일을 읽는다), 그래프 단위 테스트·노드 파이프라인(sources.mjs·check.mjs)이 이 모듈로,
 // 서버 테스트는 같은 JSON을 직접 읽는다. 호스트·경로 판정은 확장과 같은 함수(extension/lib/source-policy.js)다.
 // - official: 공식·공공 원문(메이플 maplestory.nexon.com, 식당 *.go.kr 등)
-// - community: 사실 확인용 커뮤니티·블로그·뉴스(메이플: 나무위키 /w/·인벤 메이플, 식당: 나무위키·티스토리·브런치. 다음 뉴스는 2026-11-28 robots 막힘으로 뺌).
+// - community: 사실 확인용 커뮤니티·블로그·뉴스(메이플: 나무위키 /w/·인벤 메이플, 식당: 나무위키·티스토리·브런치·위키백과(T-248). 다음 뉴스는 2026-11-28 robots 막힘으로 뺌).
 //   원문은 저장하지 않고 우리 문장만 쓴다. 사이트 id가 독립 출처 단위(같은 플랫폼의 두 글은 한 곳)
 // 교차 확인(corroboration): 커뮤니티 출처가 하나라도 있는 노드는 ① 공식 출처 1개 이상, 또는 ② 서로 다른 커뮤니티 사이트 2곳 이상
 // 이 있어야 한다. 같은 사이트의 두 문서(나무위키 두 쪽)는 독립 출처로 치지 않는다.
@@ -19,12 +19,21 @@ export function sourcePolicy(interest) {
 }
 
 /**
- * 출처 주소 하나 → { kind: 'official'|'community', site } 또는 null(https 아님·허용 밖)
+ * 출처 주소 하나 → { kind: 'official'|'community', site } 또는 null(https 아님·허용 밖·받지 않는 사이트)
  * site: 공식은 'official', 커뮤니티는 사이트 id(namuwiki·inven). 교차 확인에서 독립 출처를 셀 때 쓴다
  */
 export function classifySource(url, interest) {
-  const c = classifyWithRules(url, sourcePolicy(interest));
+  const rules = sourcePolicy(interest);
+  if (isRefused(url)) return null;
+  const c = classifyWithRules(url, rules);
   return c && { kind: c.kind, site: c.site };
+}
+
+// 받지 않는 사이트(refused)인가. 공식 접미사(.go.kr)에 걸리는 호스트도 robots·약관으로 막히면 여기서 뺀다(T-248, 한국소비자원)
+export function isRefused(url) {
+  let host;
+  try { host = new URL(url).hostname; } catch { return false; }
+  return (SOURCE_POLICY.refused || []).some(r => r.host === host);
 }
 
 // 공식 호스트인가(목록·초안은 공식만 돈다: 커뮤니티는 수집하지 않는다)

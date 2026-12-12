@@ -37,6 +37,7 @@ export const REASONS = {
   tooManyTags: `태그는 ${PAGE_DRAFT_LIMITS.tags}개까지라 뒤를 뺐어요.`,
   source: '출처 주소가 허용 목록 밖이거나 https가 아니에요.',
   sourceStatus: '출처 주소가 200으로 응답하지 않아요.',
+  sourceBlocked: '출처 사이트가 자동 요청을 막았어요(403). 읽지 못한 출처는 근거로 쓸 수 없어요(ADR 0016, 우회 금지).',
   sourceRedirect: '출처 주소가 허용 목록 밖으로 넘어가요.',
   // 커뮤니티 출처(D-8, ADR 0016)
   communityUncorroborated: '커뮤니티 출처만 있고 교차 확인이 안 돼요(공식 출처 1개 이상 또는 서로 다른 커뮤니티 2곳, ADR 0016).',
@@ -119,7 +120,8 @@ export function sourceProber(fetcher, cfg) {
     if (!memo.has(url)) {
       memo.set(url, (async () => {
         const r = await fetcher.get(url);
-        if (!r.ok) return { ok: false, reason: 'sourceStatus', status: r.status, blocked: r.blocked };
+        // 403 = 사이트가 자동 요청을 막음(2026-12 나무위키 Cloudflare 차단, T-248). 읽지 못한 출처라 실패는 그대로, 사유만 따로
+        if (!r.ok) return { ok: false, reason: r.status === 403 ? 'sourceBlocked' : 'sourceStatus', status: r.status, blocked: r.blocked };
         if (r.redirected && !sourceClass(r.url, cfg)) return { ok: false, reason: 'sourceRedirect', status: r.status };
         let text = '';
         try { text = htmlToText(r.html || '', { ...contentMarkers(cfg, r.url || url), max: SOURCE_TEXT_MAX }); } catch { text = ''; }
