@@ -1,6 +1,6 @@
 {
- "_comment": "T-236 손 판정: 게임 개념 → 태그 연결이 입력 글로 뒷받침되는지. 기준: 그 개념 자체의 규칙을 글이 말하고 태그 설명과 맞으면 ok. 그래프 노드 tags에 없어도 글이 말하면 ok(그래프 일치와 다름). why는 틀린 이유, from은 처음 나온 곳. 범위: gemma4:12b think=off 고정본 20청크의 한 번 추출, 2단계 v1(T-233), 2단계 v2(T-236) 결과. (청크, 개념, 태그)마다 하나라 출처가 달라도 같은 짝은 같은 판정. T-238: 홀드아웃 고정본(ab_extract_chunks_holdout.json, 가이드 20개 첫 청크)의 2단계 v2 결과(1단계 연결 + 2단계 연결) 전부를 같은 기준으로 더함(from = 홀드아웃 2단계 v2). verify·verify-all·drop은 이 연결의 부분집합이라 미판정이 생기지 않는다. T-240: 2단계 개념 범위 wide(규칙처럼 쓰인 아이템·지역·재화도 물음)로 새로 나온 연결을 같은 기준으로 더함(from = 고정본·홀드아웃 2단계 wide(T-240), 고정본 17·홀드아웃 13). 확인 v3·두 호출 일치·subject strict 결과는 이 연결들의 부분집합이라 미판정이 생기지 않는다. T-245: 2단계 프롬프트 v3·wide·retype(목록 밖 추상구조를 게임시스템으로)으로 새로 나온 연결을 같은 기준으로 더함(from = 고정본·홀드아웃 2단계 v3·retype(T-245)). 확인 전(keep) 연결까지 판정해 verify-all·keep 모두 미판정 0.",
- "source": "gemma4:12b think=off: 한 번 추출·steps=two(T-233)·steps=two tag=v2(T-236), 2026-12-09; 홀드아웃 gemma4:12b think=off steps=two tag=v2(T-238), 2026-12-09; 고정본·홀드아웃 gemma4:12b think=off steps=two tag=v2 types=wide(T-240), 2026-12-12; 고정본·홀드아웃 gemma4:12b think=off prompt=v3 steps=two tag=v2 s1=verify-all vp=v2(T-242, 손 표시 커밋 뒤 판정), 2026-12-12",
+ "_comment": "T-236 손 판정: 게임 개념 → 태그 연결이 입력 글로 뒷받침되는지. 기준: 그 개념 자체의 규칙을 글이 말하고 태그 설명과 맞으면 ok. 그래프 노드 tags에 없어도 글이 말하면 ok(그래프 일치와 다름). why는 틀린 이유, from은 처음 나온 곳. 범위: gemma4:12b think=off 고정본 20청크의 한 번 추출, 2단계 v1(T-233), 2단계 v2(T-236) 결과. (청크, 개념, 태그)마다 하나라 출처가 달라도 같은 짝은 같은 판정. T-238: 홀드아웃 고정본(ab_extract_chunks_holdout.json, 가이드 20개 첫 청크)의 2단계 v2 결과(1단계 연결 + 2단계 연결) 전부를 같은 기준으로 더함(from = 홀드아웃 2단계 v2). verify·verify-all·drop은 이 연결의 부분집합이라 미판정이 생기지 않는다. T-240: 2단계 개념 범위 wide(규칙처럼 쓰인 아이템·지역·재화도 물음)로 새로 나온 연결을 같은 기준으로 더함(from = 고정본·홀드아웃 2단계 wide(T-240), 고정본 17·홀드아웃 13). 확인 v3·두 호출 일치·subject strict 결과는 이 연결들의 부분집합이라 미판정이 생기지 않는다. T-245: 2단계 프롬프트 v3·wide·retype(목록 밖 추상구조를 게임시스템으로)으로 새로 나온 연결을 같은 기준으로 더함(from = 고정본·홀드아웃 2단계 v3·retype(T-245)). 확인 전(keep) 연결까지 판정해 verify-all·keep 모두 미판정 0. T-246: 기본 조합을 고정본(T-236 원본 다시 씀)·홀드아웃(1단계부터 다시 돌림)에서 다시 재고, 고정본 `--glean on`으로 새로 나온 연결을 같은 기준으로 더함(from = 홀드아웃 기본 재실행(T-246), 고정본 기본 재실행(T-246), 고정본 glean(T-246)).",
+ "source": "gemma4:12b think=off: 한 번 추출·steps=two(T-233)·steps=two tag=v2(T-236), 2026-12-09; 홀드아웃 gemma4:12b think=off steps=two tag=v2(T-238), 2026-12-09; 고정본·홀드아웃 gemma4:12b think=off steps=two tag=v2 types=wide(T-240), 2026-12-12; 고정본·홀드아웃 gemma4:12b think=off prompt=v3 steps=two tag=v2 s1=verify-all vp=v2(T-242, 손 표시 커밋 뒤 판정), 2026-12-12; 고정본·홀드아웃 gemma4:12b think=off steps=two tag=v2 s1=verify-all vp=v2와 glean=on(T-246), 2026-12-13",
  "labels": [
   {
    "chunk": "guide-377-0",
@@ -1510,6 +1510,81 @@
    "label": "단계적 해금",
    "ok": true,
    "from": "홀드아웃 2단계 v3·retype(T-245)"
+  },
+  {
+   "chunk": "guide-389-0",
+   "entity": "계정 그룹",
+   "label": "공유되는 누적 혜택",
+   "ok": true,
+   "from": "홀드아웃 기본 재실행(T-246)"
+  },
+  {
+   "chunk": "guide-404-0",
+   "entity": "5차 전직",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "홀드아웃 기본 재실행(T-246)"
+  },
+  {
+   "chunk": "guide-408-0",
+   "entity": "아티팩트 크리스탈",
+   "label": "기간당 한도",
+   "ok": false,
+   "why": "최대 9개는 전체 보유 상한이지 기간마다 다시 차는 한도가 아님",
+   "from": "홀드아웃 기본 재실행(T-246)"
+  },
+  {
+   "chunk": "guide-411-0",
+   "entity": "타오르는 환생의 불꽃",
+   "label": "확률형 강화",
+   "ok": false,
+   "why": "확률로 추가 옵션을 다시 뽑는 재설정이지 성공·실패가 쌓이는 강화가 아님",
+   "from": "홀드아웃 기본 재실행(T-246)"
+  },
+  {
+   "chunk": "guide-448-0",
+   "entity": "레벨 범위 몬스터",
+   "label": "최소 요구 조건",
+   "ok": false,
+   "why": "300마리 조건은 데일리 기프트 선물 수령 조건이지 몬스터 자체의 규칙이 아님",
+   "from": "홀드아웃 기본 재실행(T-246)"
+  },
+  {
+   "chunk": "guide-407-0",
+   "entity": "유니온 레벨",
+   "label": "단계적 해금",
+   "ok": true,
+   "from": "고정본 기본 재실행(T-246)"
+  },
+  {
+   "chunk": "patch-766-3",
+   "entity": "산호 주화 상점",
+   "label": "허용 시간대 제한",
+   "ok": false,
+   "why": "행사 종료 날짜일 뿐 정해진 시간대에만 여는 규칙이 아님",
+   "from": "고정본 기본 재실행(T-246)"
+  },
+  {
+   "chunk": "guide-396-0",
+   "entity": "일일 퀘스트 완료 경험치",
+   "label": "기간당 한도",
+   "ok": true,
+   "from": "고정본 glean(T-246)"
+  },
+  {
+   "chunk": "guide-407-0",
+   "entity": "유니온 시작 조건",
+   "label": "최소 요구 조건",
+   "ok": true,
+   "from": "고정본 glean(T-246)"
+  },
+  {
+   "chunk": "guide-412-0",
+   "entity": "파괴 방지",
+   "label": "보유 자산 손실 위험",
+   "ok": false,
+   "why": "장비 파괴 위험은 스타포스 강화의 규칙이고 파괴 방지는 그 위험을 막는 선택",
+   "from": "고정본 glean(T-246)"
   }
  ]
 }

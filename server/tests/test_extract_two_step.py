@@ -404,3 +404,75 @@ def test_retype_unknown_abstract_only_in_text_non_vocab(vocab):
     kept, _ = filter_extraction(out, [], vocab)
     assert "파티" in [e.get("name") for e in kept] and "지어낸 구조" not in [e.get("name") for e in kept]
     assert [t["name"] for t in tag_link_targets(out, [], vocab)] == ["파티", "레벨", "파티장"]
+
+
+# --- T-246: 개념이 나온 줄 단서, 놓친 게임시스템 다시 묻기 ---
+from app.extract import (  # noqa: E402
+    GLEAN_MARK,
+    GLEAN_MAX,
+    glean_entities,
+    glean_system_prompt,
+    glean_user,
+    name_lines,
+    parse_glean,
+)
+
+_BOSS_TEXT = "\n".join([
+    "1. 보스 진행하기",
+    "- 캐릭터당 일주일에 최대 12개의 주간 보스를 처치할 수 있음",
+    "2. 월드 통합 보스 파티",
+    "■ 보스 파티 모집 및 가입 신청을 통해 다른 월드의 용사님과 함께 도전 가능",
+    "- 200레벨 이상 캐릭터만 파티 모집 및 가입 신청 가능",
+    "",
+    "3. 연습모드",
+])
+
+
+def test_name_lines_picks_name_line_and_next():
+    assert name_lines(_BOSS_TEXT, "보스 파티 모집") == [
+        "■ 보스 파티 모집 및 가입 신청을 통해 다른 월드의 용사님과 함께 도전 가능",
+        "- 200레벨 이상 캐릭터만 파티 모집 및 가입 신청 가능",
+    ]
+    assert name_lines(_BOSS_TEXT, "보스파티모집") == name_lines(_BOSS_TEXT, "보스 파티 모집")  # 공백 무시
+    assert name_lines(_BOSS_TEXT, "없는 이름") == [] and name_lines(_BOSS_TEXT, "") == []
+    assert len(name_lines(_BOSS_TEXT, "보스", limit=3)) == 3
+
+
+def test_tag_link_user_name_lines_only_when_on():
+    ent = {"name": "보스 파티 모집", "type": "게임시스템"}
+    off = tag_link_user(_BOSS_TEXT, ent)
+    assert "[개념이 나온 줄]" not in off and off == tag_link_user(_BOSS_TEXT, ent, False)
+    on = tag_link_user(_BOSS_TEXT, ent, True)
+    assert on.startswith(off) and "[개념이 나온 줄]" in on and on.endswith("- 200레벨 이상 캐릭터만 파티 모집 및 가입 신청 가능")
+    assert "[개념이 나온 줄]" not in tag_link_user(_BOSS_TEXT, {"name": "없는 이름", "type": "게임시스템"}, True)
+
+
+def test_glean_prompt_and_user():
+    p = glean_system_prompt()
+    assert p.startswith(GLEAN_MARK) and '"systems"' in p and str(GLEAN_MAX) in p
+    u = glean_user("글", ["퀵패스", "", "에디셔널 큐브"])
+    assert u.endswith("[이미 뽑은 개념]\n퀵패스, 에디셔널 큐브") and glean_user("글", []).endswith("(없음)")
+
+
+def test_parse_glean():
+    c = '```json\n{"systems": [{"name": "데일리 기프트", "evidence": "21일차"}, "x", {"name": 1}]}\n```'
+    assert parse_glean(c) == [{"name": "데일리 기프트", "evidence": "21일차"}, {"name": "1", "evidence": ""}]
+    with pytest.raises(ValueError):
+        parse_glean("없음")
+    with pytest.raises(ValueError):
+        parse_glean('{"tags": []}')
+
+
+def test_glean_entities_keeps_only_grounded_new_names(vocab):
+    text = "데일리 기프트 개편\n■ 데일리 기프트의 완료 보상이 변경됩니다.\n- 21일차: 메이플 실버 주화 5개\n퀵패스 추가"
+    items = [{"name": "데일리 기프트", "evidence": "21일차: 메이플 실버 주화 5개"},
+             {"name": "데일리 기프트", "evidence": "21일차"},          # 같은 이름은 한 번
+             {"name": "퀵패스", "evidence": "퀵패스 추가"},              # 이미 뽑음
+             {"name": "출석 체크", "evidence": "21일차"},               # 이름이 글에 없음(지어냄)
+             {"name": "데일리기프트 개편", "evidence": "지어낸 근거"},    # 근거가 글에 없음
+             {"name": vocab[0], "evidence": "21일차"},                  # 통제 어휘 라벨
+             {"name": "메이플 실버 주화", "evidence": ""}]               # 근거 없음
+    out = glean_entities(items, text, [{"name": "퀵패스", "type": "게임시스템"}], vocab)
+    assert out == [{"name": "데일리 기프트", "type": "게임시스템", "description": "21일차: 메이플 실버 주화 5개"}]
+    many = [{"name": n, "evidence": "21일차"} for n in ("데일리 기프트", "완료 보상", "메이플 실버 주화", "개편")]
+    assert len(glean_entities(many, text, [], vocab)) == GLEAN_MAX
