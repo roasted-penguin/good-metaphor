@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "restaurant",
-  "version": "2026.12.12-1",
+  "version": "2026.12.12-2",
   "domain": "식당",
   "analogyPrefix": "식당으로 비유하자면",
   "theme": "neutral",
@@ -1362,6 +1362,25 @@
         "https://www.korea.kr/briefing/policyBriefingView.do?newsId=156788459",
         "https://brunch.co.kr/@haily1216/14",
         "https://brunch.co.kr/@logibridge/641"
+      ],
+      "sourceKind": "community",
+      "verifiedAt": "2026-12-12"
+    },
+    {
+      "id": "closing_discount",
+      "label": "마감 할인",
+      "facts": [
+        "그날 팔지 못하면 버려야 하는 음식을 문 닫을 무렵 값을 크게 낮춰 판다.",
+        "가게는 제값을 못 받아도 통째로 버리는 것보다 덜 잃고, 손님은 늦게 오는 대신 싸게 산다.",
+        "요즘은 남은 음식을 앱에 올려 두고 손님이 마감 시간에 맞춰 찾아가게 한다."
+      ],
+      "tags": [
+        "temporary_multiplier"
+      ],
+      "sources": [
+        "https://www.korea.kr/news/reporterView.do?newsId=148967319",
+        "https://brunch.co.kr/@businessinscdef/32",
+        "https://brunch.co.kr/@uibowl/346"
       ],
       "sourceKind": "community",
       "verifiedAt": "2026-12-12"
