@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "maplestory",
-  "version": "2026.12.13-1",
+  "version": "2026.12.13-2",
   "domain": "메이플스토리",
   "analogyPrefix": "메이플로 치면",
   "theme": "maple",
@@ -1754,6 +1754,36 @@
       "tags": ["threshold_req"],
       "sources": ["https://maplestory.nexon.com/News/Update/774"],
       "verifiedAt": "2026-12-13"
+    },
+    {
+      "id": "blessing_rune", "label": "축복의 룬",
+      "facts": [
+        "일반 룬을 정해진 번만큼 해방해야 축복의 룬이 나올 수 있고, 축복의 룬을 해방하면 평소보다 훨씬 큰 경험치 버프를 받는다.",
+        "나올 수 있는 때마다 확률로 나오는데, 나오지 않으면 다음에 나올 확률이 오르고 일정 때가 되면 반드시 나온다."
+      ],
+      "tags": ["progression_gate"],
+      "sources": ["https://maplestory.nexon.com/News/Update/774"],
+      "verifiedAt": "2026-12-13"
+    },
+    {
+      "id": "mvp_fee_timing", "label": "MVP 수수료 혜택 적용 시점",
+      "facts": [
+        "메이플 옥션 판매 수수료 할인은 물건을 올린 때가 아니라 판매 대금을 찾는 때의 MVP 등급을 기준으로 적용된다.",
+        "그사이 등급이 내려가 혜택이 꺼진 상태에서 대금을 찾으면 수수료 할인을 받지 못한다."
+      ],
+      "tags": ["brokerage_fee"],
+      "sources": ["https://maplestory.nexon.com/News/Update/768"],
+      "verifiedAt": "2026-12-13"
+    },
+    {
+      "id": "monster_park_first_clear", "label": "몬스터파크 일일 첫 클리어 보상",
+      "facts": [
+        "몬스터파크를 그날 처음 깼을 때만 일일 클리어 보상으로 코인을 더 받는다.",
+        "일일 클리어 보상은 월드마다 하루 한 번씩 받을 수 있어서, 같은 월드의 다른 캐릭터로 다시 깨도 또 받지 못한다."
+      ],
+      "tags": ["periodic_cap"],
+      "sources": ["https://maplestory.nexon.com/Guide/N23GameInformation/Articles/463"],
+      "verifiedAt": "2026-12-13"
     }
   ],
   "edges": [
@@ -1895,6 +1925,10 @@
     { "from": "character_delete_wait", "to": "link_skill_mechanic", "rel": "삭제 대기 중에도 링크 스킬 효과가 남음" },
     { "from": "extreme_monster_parker", "to": "monster_park", "rel": "몬스터파크 클리어 횟수를 채우는 주간 퀘스트" },
     { "from": "epic_dungeon_bonus_reward", "to": "epic_dungeon", "rel": "에픽 던전 클리어 뒤 추가 보상" },
-    { "from": "treasure_box_grade_cap", "to": "treasure_hunter", "rel": "트레져 헌터 상자의 등급 규칙" }
+    { "from": "treasure_box_grade_cap", "to": "treasure_hunter", "rel": "트레져 헌터 상자의 등급 규칙" },
+    { "from": "blessing_rune", "to": "rune", "rel": "일반 룬을 해방하다 보면 나오는 특별한 룬" },
+    { "from": "mvp_fee_timing", "to": "mvp_membership", "rel": "MVP 등급 혜택" },
+    { "from": "mvp_fee_timing", "to": "trade_fee", "rel": "옥션 판매 수수료 할인" },
+    { "from": "monster_park_first_clear", "to": "monster_park", "rel": "몬스터파크 하루 첫 클리어 보상" }
   ]
 }
