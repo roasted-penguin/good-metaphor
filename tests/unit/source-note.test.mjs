@@ -76,6 +76,20 @@ test('실제 그래프: 커뮤니티 노드마다 출처 줄에 사이트 이름
 
 /* ───── 수동 초안 도우미 ───── */
 
+test('judgeUrl(T-256): 메이플 커뮤니티 두 번째 사이트 후보 중 robots·약관·차단으로 거절한 곳은 refused(확인 날짜와 함께)', () => {
+  const j = u => judgeUrl(u, SOURCE_POLICY, 'maplestory');
+  for (const u of [
+    'https://gall.dcinside.com/board/view/?id=maplestory_new&no=1', // 약관 제16조: 사전 서면 동의 없는 크롤링 금지
+    'https://www.fmkorea.com/1',                                    // robots User-agent * Disallow: /
+    'https://arca.live/b/maplestory/1',                             // Cloudflare 확인 화면(403)
+    'https://maplestory.fandom.com/wiki/MapleStory'                 // Cloudflare 확인 화면(403)
+  ]) {
+    const r = j(u);
+    assert.equal(r.reason, 'refused', u);
+    assert.match(r.detail, /2026-12-12 확인/, u);
+  }
+});
+
 test('judgeUrl: 정책 통과·받지 않는 사이트(robots)·경로 밖·정책 밖·https 아님·주소 아님', () => {
   const j = u => judgeUrl(u, SOURCE_POLICY, 'maplestory');
   assert.deepEqual(j(NAMU), { ok: true, url: NAMU, kind: 'community', site: 'namuwiki', label: '나무위키' });

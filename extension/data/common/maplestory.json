@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "maplestory",
-  "version": "2026.12.12-1",
+  "version": "2026.12.12-2",
   "domain": "메이플스토리",
   "analogyPrefix": "메이플로 치면",
   "theme": "maple",
@@ -1712,6 +1712,17 @@
       "tags": ["shared_bonus", "progression_gate"],
       "sources": ["https://maplestory.nexon.com/Guide/N23GameInformation/Articles/142945"],
       "verifiedAt": "2026-12-12"
+    },
+    {
+      "id": "character_delete_wait", "label": "캐릭터 삭제 대기",
+      "facts": [
+        "캐릭터 삭제를 눌러도 바로 사라지지 않고, 정해진 시간 동안 삭제 대기 상태로 머문다.",
+        "대기하는 동안에는 되살리기로 언제든 삭제를 없던 일로 돌릴 수 있다.",
+        "대기 시간이 다 지난 뒤 삭제를 한 번 더 확정해야 지워지고, 그때부터는 복구할 수 없다."
+      ],
+      "tags": ["cooling_off"],
+      "sources": ["https://maplestory.nexon.com/Guide/N23GameInformation/Articles/373"],
+      "verifiedAt": "2026-12-12"
     }
   ],
   "edges": [
@@ -1849,6 +1860,7 @@
     { "from": "hexa_core_levelup", "to": "sol_erda_fragment", "rel": "조각을 소모함" },
     { "from": "ghost_park_charm", "to": "monster_park", "rel": "같은 테마파크 계열의 경험치 던전" },
     { "from": "guild_castle_growth", "to": "guild_castle_altar", "rel": "레벨이 오르면 열림" },
-    { "from": "guild_castle_growth", "to": "guild_canal", "rel": "참여하면 에너지를 보탬" }
+    { "from": "guild_castle_growth", "to": "guild_canal", "rel": "참여하면 에너지를 보탬" },
+    { "from": "character_delete_wait", "to": "link_skill_mechanic", "rel": "삭제 대기 중에도 링크 스킬 효과가 남음" }
   ]
 }

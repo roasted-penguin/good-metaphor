@@ -125,9 +125,9 @@ test('공통 그래프 태그마다 예문 2개 이상, 평가셋·검증셋·�
   }
 });
 
-test('태그는 통제 어휘 목록 그대로 (규칙 9, T-171·T-176·T-206·T-219·T-223에서 맨 뒤에 추가)', () => {
+test('태그는 통제 어휘 목록 그대로 (규칙 9, T-171·T-176·T-206·T-219·T-223·T-256에서 맨 뒤에 추가)', () => {
   assert.deepEqual(common.tags.map(t => t.id).sort(), [
-    'brokerage_fee', 'compliance_procedure', 'cooldown', 'daily_accumulation', 'diminishing_returns', 'efficiency_metric', 'escalating_cost', 'expected_value',
+    'brokerage_fee', 'compliance_procedure', 'cooldown', 'cooling_off', 'daily_accumulation', 'diminishing_returns', 'efficiency_metric', 'escalating_cost', 'expected_value',
     'fixed_cost_leverage', 'inflation', 'limited_attempts', 'loss_risk', 'market_price', 'periodic_cap', 'prob_upgrade', 'progression_gate', 'queue_rationing', 'random_reroll',
     'risk_reward_tradeoff', 'role_division', 'scarcity_value', 'self_service', 'shared_bonus', 'temporary_multiplier', 'threshold_req', 'time_window', 'vendor_lock_in'
   ]);
@@ -197,7 +197,7 @@ test('공통 그래프 aliases: naming-meme.md A 표의 은어가 대응 노드�
     // T-191: 확장 노드의 일상어 겹침 은어(천장·수로·시드 등)도 약한 별칭으로 넣었다
     additional_option: ['환불'], guild_canal: ['수로'], the_seed: ['시드']
   });
-  assert.equal(common.version, '2026.12.12-1'); // T-153 sol_erda 희소성 태그 제거, T-302 noMatchText 추가, T-151 사실 고침, T-167 결정석 NPC·노드 11개 추가, T-172 quick_pass, T-174 사냥 룬 사실, T-177 주간 보스 사실 순서, T-176 trade_fee 태그, T-187 meso_inflation 사실 고쳐 씀, T-189 mvp·cube·boss_entry 사실 순서, T-191 노드 확장, T-196 파이프라인 첫 실제 관문 묶음 10개, T-207 묶음 2 13개, T-208 묶음 3 23개, T-211 묶음 4 12개, T-215 커뮤니티 출처 묶음 13개, T-217 묶음 2 6개, T-227 ghost_park_charm, T-254 guild_castle_growth
+  assert.equal(common.version, '2026.12.12-2'); // T-153 sol_erda 희소성 태그 제거, T-302 noMatchText 추가, T-151 사실 고침, T-167 결정석 NPC·노드 11개 추가, T-172 quick_pass, T-174 사냥 룬 사실, T-177 주간 보스 사실 순서, T-176 trade_fee 태그, T-187 meso_inflation 사실 고쳐 씀, T-189 mvp·cube·boss_entry 사실 순서, T-191 노드 확장, T-196 파이프라인 첫 실제 관문 묶음 10개, T-207 묶음 2 13개, T-208 묶음 3 23개, T-211 묶음 4 12개, T-215 커뮤니티 출처 묶음 13개, T-217 묶음 2 6개, T-227 ghost_park_charm, T-254 guild_castle_growth, T-256 character_delete_wait
 });
 
 test('평가셋에 은어 문장 4개, 대응 노드가 그래프에 있다 (T-114)', () => {

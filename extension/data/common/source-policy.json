@@ -1,5 +1,5 @@
 {
-  "version": "2026.12.12-1",
+  "version": "2026.12.12-2",
   "note": "공통 그래프 출처 정책(D-5·D-8, ADR 0016). official = 공식·공공 원문, community = 사실 확인용 커뮤니티·블로그·뉴스(우리 문장으로만, 원문 저장 금지, 교차 확인 필수, robots 준수). 사이트 id가 독립 출처 단위(같은 플랫폼의 두 글은 한 곳), label은 말풍선에 보이는 사이트 이름(T-214). 확장 말풍선(lib/source-policy.js)·그래프 테스트·노드 파이프라인·서버 테스트가 같이 읽는다. refused 호스트는 공식 접미사(.go.kr)에 걸려도 받지 않는다(T-248)",
   "interests": {
     "maplestory": {
@@ -113,6 +113,26 @@
     {
       "host": "www.atfis.or.kr",
       "reason": "뉴스 메뉴는 언론사 기사 전재(언론사 저작권), 자체 외식 트렌드 글은 세션 주소라 같은 주소가 404",
+      "checkedAt": "2026-12-12"
+    },
+    {
+      "host": "gall.dcinside.com",
+      "reason": "이용약관 제16조: 사전 서면 동의 없는 크롤링을 목적 불문 금지, 제11조 13호: 자동화된 수단의 콘텐츠 수집 금지(디시인사이드 메이플 갤러리)",
+      "checkedAt": "2026-12-12"
+    },
+    {
+      "host": "www.fmkorea.com",
+      "reason": "robots.txt User-agent * Disallow: /(에펨코리아)",
+      "checkedAt": "2026-12-12"
+    },
+    {
+      "host": "arca.live",
+      "reason": "글 주소가 Cloudflare 확인 화면(403)을 돌려줌, 우회 안 함(아카라이브 메이플 채널)",
+      "checkedAt": "2026-12-12"
+    },
+    {
+      "host": "maplestory.fandom.com",
+      "reason": "robots.txt부터 Cloudflare 확인 화면(403), 우회 안 함. 글로벌 서버 기준 위키라 국내판과 다름",
       "checkedAt": "2026-12-12"
     }
   ]
