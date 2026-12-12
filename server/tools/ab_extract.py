@@ -930,7 +930,7 @@ def run_two(chat: Any, tag_chat: Any, text: str, vocabulary: Iterable[str],
         try:
             data = asyncio.run(glean_chat(glean_user(text, [_get(e, "entity_name", "name") for e in ents])))
             g["content"] = (data.get("message") or {}).get("content") or ""
-        except Exception as e:  # noqa: BLE001 — 다시 묻기 실패는 더하는 개념 없이 넘어간다
+        except Exception as e:  # noqa: BLE001  다시 묻기 실패는 더하는 개념 없이 넘어간다
             g["error"] = f"{type(e).__name__}: {e}"[:300]
             if should_abort(e):
                 return {"seconds": r["seconds"] + time.monotonic() - t0, "error": g["error"], "abort": True}
