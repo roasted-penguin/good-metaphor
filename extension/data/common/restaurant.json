@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "restaurant",
-  "version": "2026.12.09-1",
+  "version": "2026.12.12-2",
   "domain": "식당",
   "analogyPrefix": "식당으로 비유하자면",
   "theme": "neutral",
@@ -1291,6 +1291,99 @@
       ],
       "sourceKind": "community",
       "verifiedAt": "2026-12-09"
+    },
+    {
+      "id": "table_order",
+      "label": "테이블 오더",
+      "facts": [
+        "직원을 불러 말로 하던 주문을 손님이 자리에 놓인 태블릿을 눌러 직접 한다.",
+        "더 시킬 때도 직원을 기다리지 않고 화면에서 바로 추가하고, 계산까지 자리에서 끝내기도 한다.",
+        "가게는 주문받는 일손을 줄이는 대신 기기 값과 결제 수수료를 낸다."
+      ],
+      "tags": [
+        "self_service"
+      ],
+      "sources": [
+        "https://www.korea.kr/news/policyNewsView.do?newsId=148929374",
+        "https://brunch.co.kr/@roriism/66"
+      ],
+      "sourceKind": "community",
+      "verifiedAt": "2026-12-12"
+    },
+    {
+      "id": "delivery_surge",
+      "label": "궂은 날 배달비 할증",
+      "facts": [
+        "비나 눈이 오는 날에는 배달 주문이 몰리는데 나서는 배달 기사는 줄어 배달비가 오른다.",
+        "날이 개서 기사가 다시 늘면 할증이 빠지고 배달비가 평소대로 돌아온다.",
+        "손님은 더 붙은 값을 감수하거나, 오래 기다리거나, 직접 가서 포장해 온다."
+      ],
+      "tags": [
+        "market_price"
+      ],
+      "sources": [
+        "https://www.korea.kr/briefing/policyBriefingView.do?newsId=156659437",
+        "https://brunch.co.kr/@chakrell/11",
+        "https://brunch.co.kr/@hardandhappy/224"
+      ],
+      "sourceKind": "community",
+      "verifiedAt": "2026-12-12"
+    },
+    {
+      "id": "prepay_regular",
+      "label": "단골 가게 선결제",
+      "facts": [
+        "단골 가게에 돈을 미리 맡겨 두고 먹을 때마다 그 돈에서 깎는다.",
+        "미리 낸 돈은 그 가게에서만 쓸 수 있어서 다른 식당 대신 그 가게를 계속 찾게 된다.",
+        "가게가 문을 닫거나 조건을 바꾸면 남은 돈을 돌려받기 어렵다."
+      ],
+      "tags": [
+        "vendor_lock_in"
+      ],
+      "sources": [
+        "https://www.korea.kr/news/reporterView.do?newsId=148872028",
+        "https://brunch.co.kr/@sportspjm/37"
+      ],
+      "sourceKind": "community",
+      "verifiedAt": "2026-12-12"
+    },
+    {
+      "id": "bundle_delivery",
+      "label": "묶음 배달",
+      "facts": [
+        "배달 기사가 가까운 여러 집 주문을 한 번에 싣고 돌면 집마다 내는 배달비가 싸진다.",
+        "대신 다른 집을 들렀다 오느라 음식이 늦게 도착할 수 있다.",
+        "손님은 배달비를 아낄지 빨리 받을지 따져 한 집만 가는 배달과 묶음 배달 가운데 고른다."
+      ],
+      "tags": [
+        "efficiency_metric"
+      ],
+      "sources": [
+        "https://www.korea.kr/briefing/policyBriefingView.do?newsId=156788459",
+        "https://brunch.co.kr/@haily1216/14",
+        "https://brunch.co.kr/@logibridge/641"
+      ],
+      "sourceKind": "community",
+      "verifiedAt": "2026-12-12"
+    },
+    {
+      "id": "closing_discount",
+      "label": "마감 할인",
+      "facts": [
+        "그날 팔지 못하면 버려야 하는 음식을 문 닫을 무렵 값을 크게 낮춰 판다.",
+        "가게는 제값을 못 받아도 통째로 버리는 것보다 덜 잃고, 손님은 늦게 오는 대신 싸게 산다.",
+        "요즘은 남은 음식을 앱에 올려 두고 손님이 마감 시간에 맞춰 찾아가게 한다."
+      ],
+      "tags": [
+        "temporary_multiplier"
+      ],
+      "sources": [
+        "https://www.korea.kr/news/reporterView.do?newsId=148967319",
+        "https://brunch.co.kr/@businessinscdef/32",
+        "https://brunch.co.kr/@uibowl/346"
+      ],
+      "sourceKind": "community",
+      "verifiedAt": "2026-12-12"
     }
   ],
   "edges": [
@@ -1568,6 +1661,26 @@
       "from": "restaurant_waiting",
       "to": "lunch_peak",
       "rel": "몰리는 시간에 대기 줄이 길어짐"
+    },
+    {
+      "from": "table_order",
+      "to": "kiosk_order",
+      "rel": "계산대 대신 자리에서 하는 셀프 주문"
+    },
+    {
+      "from": "delivery_surge",
+      "to": "delivery_fee",
+      "rel": "배달 주문에 날씨에 따라 더 붙는 값"
+    },
+    {
+      "from": "prepay_regular",
+      "to": "loyalty_points",
+      "rel": "쌓는 대신 미리 맡겨 두는 단골 결제"
+    },
+    {
+      "from": "bundle_delivery",
+      "to": "delivery_fee",
+      "rel": "배달비를 나눠 내는 대신 기다림"
     }
   ]
 }
