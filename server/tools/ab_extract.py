@@ -66,6 +66,10 @@ tests/fixtures/ab_extract_tag_labels.json(범위 안 연결 90개 판정)과 대
 이름 맞추기(T-246): 손 표시 시스템과 추출 개념은 `--name-match strict`(기본)로 맞춘다. 같은 이름·등록된 별칭과 완전 일치하거나,
 추출 이름 안에 표시 이름이 낱말 단위로 이어서 들 때만 같은 시스템이다("레벨" ↔ "레벨 차이 보정", "주간 보스" ↔ 별칭 "보스"는 다름).
 T-242·T-245 수치는 `--name-match loose`(공백 지우고 한쪽이 다른 쪽을 포함)로 다시 낼 수 있다.
+남은 고정본(T-246): `--glean on`은 1단계 뒤 놓친 게임시스템(글이 규칙을 말하는데 안 뽑힌 것)을 한 번 더 묻고 이름·근거가
+원문에 그대로 있는 것만 2단계로 묻는다(조합 키 " glean=on"). `--name-lines on`은 2단계 user 글에 개념 이름이 나온 줄을 덧붙인다
+(" lines=on"). `--reuse-step1`이면 glean은 끔 줄의 1단계 원본·2단계 응답을 다시 쓰고 새 개념만 묻는다.
+    .venv/bin/python -m tools.ab_extract --models gemma4:12b --think off --steps two --glean on --reuse-step1 --gate-denominator rule
 """
 from __future__ import annotations
 
