@@ -46,7 +46,7 @@ def _all_text(config: dict) -> str:
 def test_vocabulary_is_graph_tag_labels_in_file_order(graph):
     vocab = controlled_vocabulary(graph)
     assert vocab == [t["label"] for t in graph["tags"]]
-    assert len(vocab) == 27  # T-223: 태그 27개(맨 뒤 fixed_cost_leverage, vendor_lock_in, brokerage_fee, compliance_procedure, queue_rationing, self_service, time_window, limited_attempts, risk_reward_tradeoff)
+    assert len(vocab) == 28  # T-256: 태그 28개(맨 뒤 fixed_cost_leverage, vendor_lock_in, brokerage_fee, compliance_procedure, queue_rationing, self_service, time_window, limited_attempts, risk_reward_tradeoff, cooling_off)
 
 
 def test_vocabulary_matches_keyword_prompt_tag_list(graph):
