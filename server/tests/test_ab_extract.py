@@ -824,11 +824,40 @@ def _rules(*entries):
             for s, aliases, tags in entries]
 
 
-def test_rule_matches_by_name_or_alias_containment():
+def test_rule_matches_loose_is_t242_containment():
     e = _rules(("메소마켓", ["메소 마켓"], ["기간당 한도"]))[0]
-    assert ab.rule_matches("메소마켓", e) and ab.rule_matches("메소 마켓 거래", e)
-    assert ab.rule_matches("마켓", e)  # 한쪽이 다른 쪽을 포함(표시 파일 matching 그대로)
-    assert not ab.rule_matches("메이플 옥션", e) and not ab.rule_matches("", e)
+    assert ab.rule_matches("메소마켓", e, "loose") and ab.rule_matches("메소 마켓 거래", e, "loose")
+    assert ab.rule_matches("마켓", e, "loose")  # 한쪽이 다른 쪽을 포함(표시 파일 matching 그대로)
+    assert not ab.rule_matches("메이플 옥션", e, "loose") and not ab.rule_matches("", e, "loose")
+
+
+def test_rule_matches_strict_exact_or_whole_word_containment():
+    """T-246 엄격 규칙: 같은 이름·별칭 완전 일치, 또는 추출 이름 안에 표시 이름이 낱말 단위로 이어서 들 때만."""
+    lv = _rules(("레벨 차이 보정", ["레벨 차이"], ["최소 요구 조건"]))[0]
+    assert ab.rule_matches("레벨 차이 보정", lv) and ab.rule_matches("레벨차이보정", lv)  # 공백 무시 완전 일치
+    assert ab.rule_matches("레벨 차이", lv) and ab.rule_matches("레벨  차이", lv)  # 별칭 완전 일치
+    assert not ab.rule_matches("레벨", lv)  # 추출 이름이 표시 이름의 일부일 뿐(T-246 줄 예시)
+    assert ab.rule_matches("레벨 차이 보정 시스템", lv)  # 표시 이름이 낱말 단위로 들어 있음
+    boss = _rules(("보스 파티 모집", ["보스"], ["최소 요구 조건"]))[0]
+    assert ab.rule_matches("보스", boss)  # 별칭과 완전 일치
+    assert not ab.rule_matches("주간 보스", boss)  # 별칭은 포함으로 맞추지 않음(T-246 줄 예시)
+    assert not ab.rule_matches("보스 파티", boss)  # 표시 이름보다 짧은 쪽
+    mm = _rules(("메소", [], ["기간당 한도"]))[0]
+    assert not ab.rule_matches("메소마켓", mm)  # 낱말 경계 안의 부분 문자열은 아님
+    assert ab.rule_matches("메소 마켓", mm) and ab.rule_matches("메소·마켓", mm)  # 낱말로 들어 있음
+    assert not ab.rule_matches("", mm) and not ab.rule_matches("메이플 옥션", mm)
+    hexa = _rules(("HEXA 코어", [], ["확률형 강화"]))[0]
+    assert ab.rule_matches("hexa 코어 강화", hexa) and not ab.rule_matches("HEXA", hexa)
+
+
+def test_rule_matches_mode_from_loaded_entry(tmp_path):
+    """load_rule_systems(name_match=...)가 항목에 맞추기 방식을 담고, 기본은 strict."""
+    p = tmp_path / "r.json"
+    p.write_text(json.dumps({"fixture": [{"chunkId": "a", "system": "레벨 차이 보정", "aliases": [], "tags": ["x"]}]},
+                            ensure_ascii=False), encoding="utf-8")
+    assert ab.DEFAULT_NAME_MATCH == "strict"
+    assert not ab.rule_matches("레벨", ab.load_rule_systems(p)["a"][0])
+    assert ab.rule_matches("레벨", ab.load_rule_systems(p, name_match="loose")["a"][0])
 
 
 def test_rule_metrics_counts_correct_and_pair_recall():
@@ -851,6 +880,7 @@ def test_load_rule_systems_maps_tag_ids_and_merges_sets(tmp_path):
     graph = {"tags": [{"id": "periodic_cap", "label": "기간당 한도"}, {"id": "cooldown", "label": "재사용 대기"}]}
     r = ab.load_rule_systems(p, graph)
     assert set(r) == {"a", "b"} and r["a"][0]["tags"] == {"기간당한도"} and r["a"][0]["names"] == {"메소마켓"}
+    assert r["a"][0]["match"] == "strict"
     assert ab.load_rule_systems(tmp_path / "없음.json") == {}
 
 

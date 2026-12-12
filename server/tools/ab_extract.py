@@ -63,6 +63,9 @@ tests/fixtures/ab_extract_tag_labels.json(범위 안 연결 90개 판정)과 대
 추상구조를 게임시스템으로 바꿔 묻기, 조합 키 " retype=on"). `--reuse-step1`이면 통째로 다시 쓸 줄이 없을 때 같은 모델의 아무
 2단계 줄에서 1단계 원본만 다시 쓰고, 확인 판본만 바꾸면 같은 2단계 판본·범위·retype의 다른 확인 줄에서 1·2단계 원본을 다시 쓴다.
     .venv/bin/python -m tools.ab_extract --models gemma4:12b --think off --steps two --tag-prompt v3 --tag-types wide --retype on --step1-tags verify-all --verify-prompt v3 --reuse-step1 --gate-denominator rule --subject-match strict
+이름 맞추기(T-246): 손 표시 시스템과 추출 개념은 `--name-match strict`(기본)로 맞춘다. 같은 이름·등록된 별칭과 완전 일치하거나,
+추출 이름 안에 표시 이름이 낱말 단위로 이어서 들 때만 같은 시스템이다("레벨" ↔ "레벨 차이 보정", "주간 보스" ↔ 별칭 "보스"는 다름).
+T-242·T-245 수치는 `--name-match loose`(공백 지우고 한쪽이 다른 쪽을 포함)로 다시 낼 수 있다.
 """
 from __future__ import annotations
 
@@ -103,6 +106,11 @@ TAG_LABELS = SERVER_DIR / "tests" / "fixtures" / "ab_extract_tag_labels.json"
 # 규칙을 말하는 게임시스템 손 표시(T-242): 추출 결과를 보기 전에 청크 원문과 태그 목록만 보고 표시한 (청크, 시스템, 태그).
 # --gate-denominator rule이면 관문의 맞는 연결률 분모를 1단계가 뽑은 게임시스템 대신 이 표시로 바꾼다.
 RULE_SYSTEMS = SERVER_DIR / "tests" / "fixtures" / "ab_extract_rule_systems.json"
+# 표시 시스템 이름 맞추기(T-246): strict = 같은 이름·등록된 별칭과 완전 일치, 또는 추출 이름 안에 표시 이름이 낱말 단위로
+# 들어 있을 때만. loose = T-242 표시 파일 matching(공백 지우고 한쪽이 다른 쪽을 포함). 결과를 보기 전에 정해 커밋했다.
+NAME_MATCH_MODES = ("strict", "loose")
+DEFAULT_NAME_MATCH = "strict"
+NAME_WORD_SPLIT = re.compile(r"[\s·・,，/()\[\]{}<>「」『』'\"“”‘’:;!?~\-–—_+&]+")
 GATE_DENOMINATORS = ("system", "rule")  # system = 1단계가 뽑은 게임시스템(T-236), rule = 손 표시(T-242)
 OUT_DIR = SERVER_DIR.parent / ".tmp" / "ab-extract"
 OLLAMA = "http://127.0.0.1:11434"
@@ -267,17 +275,38 @@ def _rule_key(name: Any) -> str:
     return _flat(_norm_name(name)).lower()
 
 
-def rule_matches(name: str, entry: Mapping[str, Any]) -> bool:
-    """추출 개념 이름이 손 표시 시스템(entry: names = 정규화한 이름·별칭)과 같은 시스템인지(T-242, 표시 파일 matching).
-    공백을 지우고 소문자로 바꾼 뒤 같거나 한쪽이 다른 쪽을 포함하면 같다."""
+def _rule_words(name: Any) -> tuple[str, ...]:
+    """이름을 낱말로 나눈다(소문자, 공백·가운뎃점·쉼표·괄호·따옴표·줄표 등에서 끊음). 낱말 단위 포함 판정용(T-246)."""
+    return tuple(w for w in NAME_WORD_SPLIT.split(_norm_name(name).lower()) if w)
+
+
+def _contains_words(outer: tuple[str, ...], inner: tuple[str, ...]) -> bool:
+    """outer 낱말 열 안에 inner 낱말 열이 이어서 그대로 있는지(낱말 경계를 지킴, 부분 문자열은 아님)."""
+    k = len(inner)
+    return 0 < k <= len(outer) and any(outer[i:i + k] == inner for i in range(len(outer) - k + 1))
+
+
+def rule_matches(name: str, entry: Mapping[str, Any], mode: str | None = None) -> bool:
+    """추출 개념 이름이 손 표시 시스템(entry: system, names = 정규화한 이름·별칭)과 같은 시스템인지.
+
+    strict(T-246, 기본): 공백을 지우고 소문자로 바꿔 표시 이름이나 등록된 별칭 중 하나와 같거나, 추출 이름의 낱말 열 안에
+    표시 이름(별칭 아님)의 낱말 열이 이어서 그대로 들어 있을 때만 같다. 추출 이름이 더 짧은 쪽("레벨" ↔ "레벨 차이 보정")과
+    별칭 포함("주간 보스" ↔ 별칭 "보스")은 맞지 않는다. 낱말 경계를 지키므로 "메소마켓"은 "메소"를 포함하지 않는다.
+    loose(T-242, 표시 파일 matching): 공백을 지우고 소문자로 같거나 한쪽이 다른 쪽을 포함하면 같다."""
+    mode = mode or entry.get("match") or DEFAULT_NAME_MATCH
     n = _rule_key(name)
-    return bool(n) and any(n == c or c in n or n in c for c in entry["names"])
+    if not n:
+        return False
+    if mode == "loose":
+        return any(n == c or c in n or n in c for c in entry["names"])
+    return n in entry["names"] or _contains_words(_rule_words(name), _rule_words(entry["system"]))
 
 
-def load_rule_systems(path: Path = RULE_SYSTEMS,
-                      graph: Mapping[str, Any] | None = None) -> dict[str, list[dict[str, Any]]]:
+def load_rule_systems(path: Path = RULE_SYSTEMS, graph: Mapping[str, Any] | None = None,
+                      name_match: str = DEFAULT_NAME_MATCH) -> dict[str, list[dict[str, Any]]]:
     """손 표시 파일 → {청크: [{system, names(정규화 이름·별칭), tags(정규화 태그 라벨)}]}. 고정본·홀드아웃을 합친다
-    (청크 id가 겹치지 않는다). graph를 주면 태그 id를 라벨로 바꾸고, 없으면 id 그대로 둔다. 파일이 없으면 빈 dict."""
+    (청크 id가 겹치지 않는다). graph를 주면 태그 id를 라벨로 바꾸고, 없으면 id 그대로 둔다. 파일이 없으면 빈 dict.
+    name_match(strict·loose, T-246)는 항목의 match에 담아 rule_matches가 쓴다."""
     if not path.exists():
         return {}
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -286,7 +315,8 @@ def load_rule_systems(path: Path = RULE_SYSTEMS,
     for x in [*data.get("fixture", []), *data.get("holdout", [])]:
         names = {_rule_key(n) for n in [x["system"], *x.get("aliases", [])]} - {""}
         tags = {_flat(_norm_name(label.get(t, t))) for t in x["tags"]}
-        out.setdefault(x["chunkId"], []).append({"system": x["system"], "names": names, "tags": tags})
+        out.setdefault(x["chunkId"], []).append({"system": x["system"], "names": names, "tags": tags,
+                                                 "match": name_match})
     return out
 
 
@@ -1126,7 +1156,7 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
 def report(out_dir: Path, limit: int | None = None,
            threshold: float = TAG_LINK_THRESHOLD, fixture: Path = FIXTURE,
            subject_mode: str = DEFAULT_SUBJECT_MATCH, agree: bool = False,
-           denominator: str = "system") -> tuple[str, dict, str | None]:
+           denominator: str = "system", name_match: str = DEFAULT_NAME_MATCH) -> tuple[str, dict, str | None]:
     from app.config import Settings
 
     graph = Settings.from_env().common_graph()
@@ -1135,7 +1165,7 @@ def report(out_dir: Path, limit: int | None = None,
     examples = {p: example_entity_names(p) for p in PROMPT_VARIANTS}
     known = graph_tag_pairs(graph)
     labels = load_tag_labels()
-    rules = load_rule_systems(RULE_SYSTEMS, graph)
+    rules = load_rule_systems(RULE_SYSTEMS, graph, name_match)
     chunks = {c["id"]: c for c in json.loads(Path(fixture).read_text(encoding="utf-8"))["chunks"][:limit]}
     by_combo: dict[str, list[dict]] = {}
     for r in _load_rows(out_dir / "rows.jsonl"):
@@ -1200,6 +1230,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--gate-denominator", default="system", choices=GATE_DENOMINATORS,
                     help="관문 맞는 연결률의 분모(T-242). system = 1단계가 뽑은 게임시스템, rule = 규칙을 말하는 게임시스템 손 표시"
                          "(tests/fixtures/ab_extract_rule_systems.json). 표 계산에만 쓴다")
+    ap.add_argument("--name-match", default=DEFAULT_NAME_MATCH, choices=NAME_MATCH_MODES,
+                    help="손 표시 시스템 이름 맞추기(T-246). strict = 같은 이름·별칭 또는 추출 이름 안에 표시 이름이 낱말로 듦, "
+                         "loose = T-242 포함 규칙. 표 계산에만 쓴다")
     ap.add_argument("--fixture", default=str(FIXTURE), help="청크 고정본 경로(기본: 규칙 고를 때 쓴 20청크)")
     ap.add_argument("--limit", type=int, default=20)
     ap.add_argument("--full", action="store_true", help="관문 탈락이 확정돼도 끝까지 돌린다(조기 중단 끔)")
@@ -1248,7 +1281,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.subject_match not in SUBJECT_MATCH_MODES:
         ap.error(f"--subject-match는 {','.join(SUBJECT_MATCH_MODES)} 중에서 골라 주세요: {args.subject_match}")
     table, _, best = report(out_dir, args.limit, args.tag_threshold, Path(args.fixture), args.subject_match, args.agree == "on",
-                               args.gate_denominator)
+                               args.gate_denominator, args.name_match)
     print(table)
     print(f"기본값 후보: {best or '없음(관문을 넘은 조합 없음, 지금 기본값 유지)'}")
     return 0
