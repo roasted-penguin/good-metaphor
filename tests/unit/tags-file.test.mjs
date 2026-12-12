@@ -22,7 +22,9 @@ const TAG_ORDER = [
   'fixed_cost_leverage', 'vendor_lock_in', 'brokerage_fee', 'compliance_procedure',
   'queue_rationing', 'self_service', 'time_window',
   // T-223: 메이플 새 구조(아직 쓰는 노드 없음)
-  'limited_attempts', 'risk_reward_tradeoff'
+  'limited_attempts', 'risk_reward_tradeoff',
+  // T-256: 되돌리기 어려운 결정의 유예·취소 구조
+  'cooling_off'
 ];
 const sha1 = s => createHash('sha1').update(s).digest('hex');
 
