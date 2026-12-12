@@ -3,7 +3,7 @@
   "embedderId": "fallback:hash-ngram-4096-v2",
   "tagsVersion": "2026.11.28-2",
   "graphs": {
-    "maplestory": "2026.11.29-1",
+    "maplestory": "2026.12.12-1",
     "restaurant": "2026.12.12-3"
   },
   "summary": {
@@ -56,7 +56,7 @@
       {"sentence":"주차장은 처음 한 시간은 싸지만 시간이 지날수록 한 시간마다 받는 요금이 올라간다.","kind":"hit","top3":["mvp_resort","vip_sauna","level_exp"],"hit1":false,"hit3":true},
       {"sentence":"코인을 더 사려고 대출까지 받았다가 값이 폭락하면 원래 모아 둔 돈까지 날아간다.","kind":"hit","top3":["cube","starforce","ability"],"hit1":false,"hit3":true},
       {"sentence":"이 대회는 예선에서 80점을 못 넘으면 본선 무대에 설 수 없다.","kind":"hit","top3":["guild_castle_altar","sol_erda_purchase","world_archive"],"hit1":false,"hit3":false},
-      {"sentence":"반값 쿠폰이 오늘 자정까지라서 사람들이 밤늦게 주문을 몰아서 넣는다.","kind":"hit","top3":["world_archive","trait","auction"],"hit1":false,"hit3":false},
+      {"sentence":"반값 쿠폰이 오늘 자정까지라서 사람들이 밤늦게 주문을 몰아서 넣는다.","kind":"hit","top3":["guild_castle_growth","world_archive","trait"],"hit1":false,"hit3":false},
       {"sentence":"팀장이 되어야 결재 권한이 생기고, 그다음에야 예산 회의에 들어갈 수 있다.","kind":"hit","top3":["the_seed","monthly_boss","genesis_liberation"],"hit1":false,"hit3":false},
       {"sentence":"동네 아파트 매물이 줄고 사려는 사람이 몰리자 호가가 계속 뛰었다.","kind":"hit","top3":["auction","meso_inflation","boss_gear_generation"],"hit1":true,"hit3":true},
       {"sentence":"마라톤 기록은 상위권으로 갈수록 몇 초 줄이는 것도 점점 힘들어진다.","kind":"hit","top3":["level_exp","hexa_core_levelup","hyper_stat"],"hit1":true,"hit3":true},
@@ -89,7 +89,7 @@
       {"sentence":"펑크 록 밴드의 공연이 주말에 열렸다.","kind":"negative","top3":["sol_erda","trait","arcane_symbol"],"hit1":true},
       {"sentence":"달리던 차의 타이어가 펑 하고 터졌다.","kind":"negative","top3":["sixth_job","boss_bellona","world_archive"],"hit1":true},
       {"sentence":"버스 기사가 손님에게 길을 안내했다.","kind":"negative","top3":["combo_kill","arcane_force","boss_bellona"],"hit1":true},
-      {"sentence":"오늘 신문 기사에서 금리 인상 소식을 읽었다.","kind":"negative","top3":["world_archive","monster_collection","achievement"],"hit1":true},
+      {"sentence":"오늘 신문 기사에서 금리 인상 소식을 읽었다.","kind":"negative","top3":["world_archive","monster_collection","guild_castle_growth"],"hit1":true},
       {"sentence":"메소포타미아 문명에서는 세금을 보리로 거두었다.","kind":"negative","top3":["starforce","boss_party_board","drop_meso_rate"],"hit1":true}
     ],
     "maplestory/validation": [
@@ -106,7 +106,7 @@
       {"sentence":"악기 연습은 매일 30분씩 빠지지 않고 해야 실력이 쌓인다.","kind":"hit","top3":["trait","arcane_symbol","grand_authentic_symbol"],"hit1":true,"hit3":true},
       {"sentence":"랜덤 박스 장난감은 원하는 캐릭터가 나올 때까지 계속 사게 된다.","kind":"hit","top3":["wonderberry","ability","ability_advanced_reset"],"hit1":true,"hit3":true},
       {"sentence":"한 회사에서 쌓은 경력이 이직할 때 다른 회사에서도 인정된다.","kind":"hit","top3":["union_link","monster_collection","achievement"],"hit1":true,"hit3":true},
-      {"sentence":"콘서트 티켓은 좌석이 적어서 되팔 때 정가의 몇 배가 된다.","kind":"hit","top3":["world_archive","union_link","achievement"],"hit1":false,"hit3":false}
+      {"sentence":"콘서트 티켓은 좌석이 적어서 되팔 때 정가의 몇 배가 된다.","kind":"hit","top3":["world_archive","guild_castle_growth","union_link"],"hit1":false,"hit3":false}
     ],
     "maplestory/holdout": [
       {"sentence":"스톡옵션 대박을 노리고 전 재산을 한 종목에 몰았다가 폭락으로 노후 자금까지 잃었다.","kind":"hit","top3":["starforce","world_archive","additional_option"],"hit1":true,"hit3":true},

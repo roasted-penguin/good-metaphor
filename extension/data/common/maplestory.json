@@ -1,7 +1,7 @@
 {
   "schema": 1,
   "id": "maplestory",
-  "version": "2026.11.29-1",
+  "version": "2026.12.12-1",
   "domain": "메이플스토리",
   "analogyPrefix": "메이플로 치면",
   "theme": "maple",
@@ -1701,6 +1701,17 @@
       "sources": ["https://maplestory.nexon.com/Guide/N23GameInformation/Articles/469", "https://namu.wiki/w/%EA%B3%A0%EC%8A%A4%ED%8A%B8%ED%8C%8C%ED%81%AC"],
       "sourceKind": "community",
       "verifiedAt": "2026-11-28"
+    },
+    {
+      "id": "guild_castle_growth", "label": "길드 캐슬 성장",
+      "facts": [
+        "길드 캐슬은 길드원 각자가 길드 출석·지하 수로·플래그 레이스·주간 미션을 할 때 생기는 에너지를 한데 모아 레벨을 올린다.",
+        "캐슬 레벨이 오를 때마다 길드 창고·온실·강화의 제단 같은 시설이 차례로 열리고, 열린 시설은 길드원 모두가 함께 쓴다.",
+        "길드에 막 들어온 사람은 일정 기간이 지나야 캐슬 에너지를 보탤 수 있다."
+      ],
+      "tags": ["shared_bonus", "progression_gate"],
+      "sources": ["https://maplestory.nexon.com/Guide/N23GameInformation/Articles/142945"],
+      "verifiedAt": "2026-12-12"
     }
   ],
   "edges": [
@@ -1836,6 +1847,8 @@
     { "from": "will_boss_split", "to": "party", "rel": "파티원이 공간을 나눠 맡음" },
     { "from": "hexa_core_levelup", "to": "sixth_job", "rel": "6차 스킬을 키움" },
     { "from": "hexa_core_levelup", "to": "sol_erda_fragment", "rel": "조각을 소모함" },
-    { "from": "ghost_park_charm", "to": "monster_park", "rel": "같은 테마파크 계열의 경험치 던전" }
+    { "from": "ghost_park_charm", "to": "monster_park", "rel": "같은 테마파크 계열의 경험치 던전" },
+    { "from": "guild_castle_growth", "to": "guild_castle_altar", "rel": "레벨이 오르면 열림" },
+    { "from": "guild_castle_growth", "to": "guild_canal", "rel": "참여하면 에너지를 보탬" }
   ]
 }
