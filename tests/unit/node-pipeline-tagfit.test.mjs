@@ -56,7 +56,7 @@ test('applyTagFit: no 태그는 빼고(확인), 다 빠지면 실패, 실패 후
   const complete = fakeLLM({ keep: { prob_upgrade: 'yes', loss_risk: 'yes' }, drop1: { prob_upgrade: 'yes', random_reroll: 'no' }, none: { random_reroll: 'no' }, clean: { loss_risk: 'yes' } }, { calls });
   const stat = await applyTagFit(results, { complete, tags: tagsFile.tags, model: 'fake' });
   assert.deepEqual(calls, ['keep', 'drop1', 'none', 'clean'], '실패 후보는 안 묻고, 태그가 여러 개여도 후보마다 한 번');
-  assert.deepEqual(stat, { asked: 4, yes: 4, no: 2, failed: 1, pending: 0 });
+  assert.deepEqual(stat, { asked: 4, yes: 4, no: 2, split: 0, failed: 1, pending: 0, single: 0 });
   const [keep, drop1, none, failed, clean] = results;
   assert.deepEqual(keep.node.tags, ['prob_upgrade', 'loss_risk']);
   assert.equal(keep.status, 'warn');

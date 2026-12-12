@@ -66,6 +66,7 @@ export const REASONS = {
   // 태그 적합성(T-197, tag-fit.mjs)
   tagFitDropped: '사실이 태그 구조를 드러내지 않아(LLM no) 그 태그를 뺐어요.',
   tagFitNone: '사실이 드러내는 태그가 하나도 없어요(LLM 태그 적합성 모두 no).',
+  tagFitSplit: '태그 적합성이 제공자마다 달라요(한쪽만 yes). 태그는 남겼으니 메인이 판정해 주세요.',
   tagFitPending: '태그 적합성 검사를 아직 못 했어요(호출 상한·오류, 다시 돌리면 캐시로 이어 가요).',
   // 근접 중복·태그 밀도(T-197, ADR 0015 제안 2·3, near-dup.mjs)
   nearDup: '기존 노드(또는 앞선 후보)와 기존 노드끼리 가장 가까운 쌍보다 더 가까워요(근접 중복).',
@@ -339,7 +340,10 @@ export function renderSheet({ interest, batch, results, pages, generatedAt, near
     if (r.node.aliases?.length) lines.push(`- 별칭(검토): ${r.node.aliases.join(', ')}`);
     lines.push(`- 태그: ${r.node.tags.join(', ') || '(없음)'}`);
     if (r.nearDup) lines.push(`- 근접 중복: 가장 가까운 ${r.nearDup.best.id} ${r.nearDup.best.score} (바닥 ${r.nearDup.floor.score}, ${r.nearDup.embedderId})${r.nearDup.reusedFrom ? ` · 같은 사실: ${r.nearDup.reusedFrom.join(', ')}` : ''}`);
-    if (r.tagFit?.status === 'done') for (const v of r.tagFit.verdicts) lines.push(`- 태그 적합성 ${v.id}: ${v.verdict === 'yes' ? 'yes' : v.verdict === 'no' ? 'no(뺌)' : '답 없음'}${v.reason ? ` — ${esc(v.reason)}` : ''}`);
+    if (r.tagFit?.status === 'done') {
+      for (const v of r.tagFit.verdicts) lines.push(`- 태그 적합성 ${v.id}: ${{ yes: 'yes', no: 'no(뺌)', split: '갈림(남김, 메인 판정)' }[v.verdict] || '답 없음'}${v.reason ? ` — ${esc(v.reason)}` : ''}`);
+      if (r.tagFit.note) lines.push(`- 태그 적합성 메모: ${esc(r.tagFit.note)}`);
+    }
     else if (r.tagFit?.status === 'pending') lines.push(`- 태그 적합성: 못 함(${r.tagFit.note || ''})`);
     if (r.familiar?.status === 'done') lines.push(`- 익숙함: ${r.familiar.familiar}${r.familiar.named === 'yes' ? ' · 가게·인물 이름 있음' : ''}${r.familiar.reason ? ` — ${esc(r.familiar.reason)}` : ''}`);
     else if (r.familiar?.status === 'pending') lines.push(`- 익숙함: 못 함(${r.familiar.note || ''})`);

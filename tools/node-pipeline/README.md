@@ -31,9 +31,10 @@ npm run node-pipeline:draft -- --interest maplestory --limit 10 [--max-calls 40]
 #    분당 한도(T-207): --gap-ms 4000(호출 사이 간격)·--retry-429 1(429면 60초 뒤 다시). 하루 한도(quotaId …PerDay…)면 결국 429로 멈춘다. 하루 한도는 모델마다 따로다
 
 # 3. 자동 검사 → 리뷰 시트 .tmp/node-pipeline/<관심사>-batch-N.md (+ .json)
-#    태그 적합성(T-197)이 후보마다 LLM을 한 번 부른다(캐시). --max-calls 14로 나눠 돌리고, 못 한 후보는 다시 돌리면 이어 가요. --no-tag-fit이면 건너뜀
+#    태그 적합성(T-197)이 후보마다 제공자 두 곳(T-253)에 한 번씩 묻는다(캐시). --max-calls 14(제공자마다 따로 셈)로 나눠 돌리고, 못 한 후보는 다시 돌리면 이어 가요. --no-tag-fit이면 건너뜀
+#    판정 제공자는 키가 있는 클라우드 제공자 중 --provider(있으면), 그다음 admin.json fallbackChain 순서. --tag-fit-providers gemini,nvidia로 직접 정할 수 있어요
 #    조문 꼴 출처(식당 법령) 후보에 이름 신호가 없으면(T-205 전 초안) 페이지를 다시 가져와 잰다(LLM 없음). --no-probe·--no-reground면 건너뜀
-npm run node-pipeline:check -- --interest maplestory [--batch N] [--no-probe] [--no-reground] [--max-calls 14] [--no-tag-fit] [--no-near-dup] [--dup-embedder e5|fallback]
+npm run node-pipeline:check -- --interest maplestory [--batch N] [--no-probe] [--no-reground] [--max-calls 14] [--no-tag-fit] [--tag-fit-providers gemini,nvidia] [--no-near-dup] [--dup-embedder e5|fallback]
 
 # 4. 회귀 관문: 후보를 그래프 사본에 넣어 평가 문장(평가셋·검증셋·홀드아웃·가드)으로 잰다. --batch all이면 그 관심사 묶음을 모두 합쳐
 npm run node-pipeline:gate -- --interest maplestory --batch N [--approve ids.json] [--explain]          # 대체 임베더(거름)
@@ -103,9 +104,11 @@ npm run node-pipeline:check -- --interest restaurant --batch N --provider nvidia
 
 | 근접 중복(T-197, `near-dup.mjs`) | 실패: 개념 글(이름. 사실) 코사인이 기존 노드끼리 가장 가까운 쌍(바닥)보다 높음(`nearDup`), 기존·앞선 후보 사실 문장 재사용(`factReused`). 확인: 바닥 − 0.03 이상(`nearDupClose`) |
 | 태그 밀도(T-197, `near-dup.mjs`) | 확인만: 한 태그를 단 노드 수(그래프 + 앞 묶음 + 이 묶음)가 max(ceil(노드 수의 10%), 5)를 넘음(`tagDense`) |
-| 태그 적합성(T-197, `tag-fit.mjs`) | 실패: 태그가 하나도 안 남음(`tagFitNone`). 확인: LLM no 태그를 뺌(`tagFitDropped`), 못 물음·답 빠짐(`tagFitPending`) |
+| 태그 적합성(T-197, `tag-fit.mjs`) | 실패: 태그가 하나도 안 남음(`tagFitNone`). 확인: 두 제공자 모두 no인 태그를 뺌(`tagFitDropped`), 한쪽만 yes(`tagFitSplit`, 태그는 남기고 메인 판정), 못 물음·답 빠짐(`tagFitPending`). 한 제공자만 답하면 사유 줄에 "단일 제공자" 메모 |
 
 **태그 적합성(T-197).** T-195 관문 대안 정답 후보 17줄 중 14줄이 LLM no였다(예: 염색 개편 → random_reroll). 억지 태그가 관문까지 가면 같은 태그 문장의 1위·여유를 흔든다. 그래서 check에서 후보마다 LLM을 한 번 불러(태그 여러 개를 한 번에) 태그마다 "이 개념의 사실이 그 태그 구조를 실제로 드러내는가" yes/no와 한 문장 이유를 받는다. 기준 자료는 `tags.json`의 desc와 예문(다른 분야)이다. no 태그는 빼고, 남은 태그가 없으면 실패다. 이미 실패한 후보는 묻지 않는다. 판정과 이유는 리뷰 시트 "후보 자세히"와 `.json` `tagFit`에 남는다. 호출 상한(`--max-calls`)·429·키 없음이면 그 뒤 후보는 태그를 그대로 두고 `tagFitPending`이다.
+
+**두 제공자 판정(T-253).** T-250에서 같은 후보(쿠폰 도장·여름에만 파는 메뉴·푸드트럭)에 Gemini는 yes, NVIDIA는 no로 답이 달랐다. 그래서 판정 제공자 하나를 고정하지 않고, 쓸 수 있는 제공자 두 곳에 같은 프롬프트로 묻는다. 태그마다 둘 다 yes면 남기고, 둘 다 no면 빼고, 한쪽만 yes면 태그를 남긴 채 확인(`tagFitSplit`)으로 메인 판정에 넘긴다(엄격: 둘 다 yes여야 통과). 제공자 순서는 캐시에 답이 있는 쪽이 먼저라 재실행 때 새 호출이 줄어든다. 429·호출 상한인 제공자는 그 뒤 후보에 묻지 않고 다음 제공자로 두 곳을 채운다. 키가 하나뿐이거나 나머지가 모두 멈춰 한 곳만 답했으면 그 판정을 쓰고 사유 줄과 시트에 "단일 제공자(제공자): 못 쓴 쪽 까닭" 메모를 남긴다. 시트 "후보 자세히"에는 태그마다 제공자별 답과 이유가 나온다.
 
 **근접 중복·태그 밀도(T-197, ADR 0015 제안 2·3).** T-193 측정에서 근접 중복 노드는 어떤 검색 관문도 통과해 정확도를 무너뜨렸다(합성 1,000노드에서 메이플 hit@1 54 → 5). check 순서는 기본 검사 → 근접 중복(LLM 전, 실패 후보에 한도를 안 씀) → 태그 적합성 → 태그 밀도다.
 - 근접 중복은 노드 임베딩 글(태그 설명·예문이 앞에 붙음)이 아니라 개념 글(이름. 사실)로 잰다. 태그가 같으면 사실이 달라도 가깝기 때문이다(같은 구조 몰림은 태그 밀도가 맡는다).
@@ -150,11 +153,11 @@ npm run node-pipeline:check -- --interest restaurant --batch N --provider nvidia
 | `check.mjs` | 자동 검사, 리뷰 시트 |
 | `scenes.mjs` | 식당 장면 초안(T-213): 장면 + 출처 2곳 → LLM, 사이트 2곳 받침만 남김, 정책 밖 출처는 안 가져옴 |
 | `familiar.mjs` | 익숙함 검사(T-213): 보통 사람이 바로 떠올리나·가게 이름 있나(LLM) |
-| `tag-fit.mjs` | 태그 적합성 LLM 검사(프롬프트·답 파싱·결과 반영, T-197) |
+| `tag-fit.mjs` | 태그 적합성 LLM 검사(프롬프트·답 파싱·결과 반영, T-197, 두 제공자 판정 T-253) |
 | `near-dup.mjs` | 근접 중복 관문(바닥 = 기존 노드끼리 최고 코사인, 같은 사실 재사용)·태그 밀도 상한(T-197, ADR 0015) |
 | `dedupe.mjs` | 묶음 사이 id·이름 중복 무리 찾기·하나만 남기기(T-205) |
 | `gate.mjs` | 회귀 관문, 대안 정답 후보 표·이유, accept-alt(평가 파일 한 줄 꼴 그대로 고치기) |
 | `apply.mjs` | 패치 만들기, 판본 올리기, 검증 |
 | `cli.mjs` | 명령줄 |
 
-단위 테스트: `tests/unit/node-pipeline.test.mjs`, `tests/unit/node-pipeline-flow.test.mjs`(가짜 fetch·LLM·평가), `tests/unit/node-pipeline-sources.test.mjs`(법령 본문·남길 장·씨앗 확인, T-198), `tests/unit/node-pipeline-tagfit.test.mjs`(태그 적합성·2위 대안 정답·비유 없음 미루기·근접 중복·태그 밀도, T-197), `tests/unit/node-pipeline-dedupe.test.mjs`(묶음 사이 중복·조문 이름 근거·다시 재기, T-205), `tests/unit/source-policy.test.mjs`(출처 분류·교차 확인·출처 글 베낌·apply 방어, T-212).
+단위 테스트: `tests/unit/node-pipeline.test.mjs`, `tests/unit/node-pipeline-flow.test.mjs`(가짜 fetch·LLM·평가), `tests/unit/node-pipeline-sources.test.mjs`(법령 본문·남길 장·씨앗 확인, T-198), `tests/unit/node-pipeline-tagfit.test.mjs`(태그 적합성·2위 대안 정답·비유 없음 미루기·근접 중복·태그 밀도, T-197), `tests/unit/node-pipeline-tagfit-judges.test.mjs`(두 제공자 판정·갈림·단일 제공자·캐시 먼저, T-253), `tests/unit/node-pipeline-dedupe.test.mjs`(묶음 사이 중복·조문 이름 근거·다시 재기, T-205), `tests/unit/source-policy.test.mjs`(출처 분류·교차 확인·출처 글 베낌·apply 방어, T-212).

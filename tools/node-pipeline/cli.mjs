@@ -3,7 +3,7 @@
 //   node tools/node-pipeline/cli.mjs index  --interest maplestory [--pages 1] [--probe-seeds]
 //   node tools/node-pipeline/cli.mjs draft  --interest maplestory [--limit 10] [--max-calls 40] [--kind guide,update] [--provider gemini] [--model ...]
 //   node tools/node-pipeline/cli.mjs draft-scenes --interest restaurant [--scenes restaurant-t213.json] [--only id,id] [--limit 40] [--max-calls 40] [--redo]
-//   node tools/node-pipeline/cli.mjs check  --interest maplestory [--batch N] [--no-probe] [--no-reground] [--no-near-dup] [--dup-embedder e5|fallback] [--no-tag-fit] [--max-calls 14] [--provider gemini]
+//   node tools/node-pipeline/cli.mjs check  --interest maplestory [--batch N] [--no-probe] [--no-reground] [--no-near-dup] [--dup-embedder e5|fallback] [--no-tag-fit] [--tag-fit-providers gemini,nvidia] [--max-calls 14] [--provider gemini]
 //   node tools/node-pipeline/cli.mjs gate   --interest maplestory --batch N|all [--approve ids.json] [--embedder fallback|browser] [--margin 0.005] [--strict-margin] [--cases-dir 경로] [--explain [--explain-max 30]] [--results 입력.json] [--regate]
 //   node tools/node-pipeline/cli.mjs accept-alt <대안 표 .alt-*.json> [--dir tools] [--all]
 //   node tools/node-pipeline/cli.mjs explain-alt <대안 표 .alt-*.json> --results <관문 입력.json> [--provider gemini] [--explain-max 30]
@@ -78,9 +78,9 @@ async function cmdIndex() {
 function cachedComplete(p, { json = true, maxCalls = Infinity } = {}) {
   const dir = join(WORK, 'cache');
   let calls = 0, hits = 0, lastCall = 0;
+  const fileOf = (system, user) => join(dir, `llm-${createHash('sha256').update([p.id, p.model, system, user].join('\u0000')).digest('hex').slice(0, 32)}.json`);
   const fn = async (system, user) => {
-    const key = createHash('sha256').update([p.id, p.model, system, user].join('\u0000')).digest('hex').slice(0, 32);
-    const file = join(dir, `llm-${key}.json`);
+    const file = fileOf(system, user);
     if (existsSync(file)) { hits++; return readJson(file).answer; }
     if (calls >= maxCalls) throw new BudgetError();
     calls++;
@@ -102,6 +102,7 @@ function cachedComplete(p, { json = true, maxCalls = Infinity } = {}) {
   };
   fn.calls = () => calls;
   fn.hits = () => hits;
+  fn.has = (system, user) => existsSync(fileOf(system, user)); // 캐시에 답이 있는지(T-253, 태그 적합성 제공자 순서)
   return fn;
 }
 
@@ -112,6 +113,23 @@ function provider() {
   const apiKey = def.keyOptional ? '' : process.env[`${id.toUpperCase()}_API_KEY`] || '';
   if (!apiKey && !def.keyOptional) throw new Error(`${id.toUpperCase()}_API_KEY가 없어요(값은 출력하지 않아요).`);
   return { id, def, model: arg('model', def.defaultModel), apiKey, baseUrl: def.baseUrl };
+}
+
+// 태그 적합성 판정 제공자(T-253): --tag-fit-providers a,b,c가 있으면 그 순서, 없으면 --provider(있으면) 뒤에 fallbackChain 순서.
+// 키가 있는 클라우드 제공자만(로컬 Ollama는 밤에만 켜져 빼요). 모델은 --provider에만 --model, 나머지는 제공자 기본 모델
+function tagFitProviders() {
+  const named = arg('tag-fit-providers');
+  const chain = JSON.parse(readFileSync(join(ROOT, 'extension', 'config', 'admin.json'), 'utf8')).fallbackChain.map(c => c.provider);
+  const ids = [...new Set(named ? named.split(',').map(x => x.trim()).filter(Boolean) : [arg('provider'), ...chain].filter(Boolean))];
+  const out = [];
+  for (const id of ids) {
+    const def = PROVIDERS[id];
+    if (!def || id === 'demo' || (!named && def.local)) continue;
+    const apiKey = def.keyOptional ? '' : process.env[`${id.toUpperCase()}_API_KEY`] || '';
+    if (!apiKey && !def.keyOptional) continue;
+    out.push({ id, def, model: id === arg('provider') && arg('model') ? arg('model') : def.defaultModel, apiKey, baseUrl: def.baseUrl });
+  }
+  return out;
 }
 
 async function cmdDraft() {
@@ -191,13 +209,17 @@ async function cmdCheck() {
   }
   // 태그 적합성(T-197): 후보마다 LLM 한 번(캐시). --no-tag-fit이면 건너뜀, 키가 없으면 모두 tagFitPending
   let tagFit = null;
+  // T-253: 쓸 수 있는 제공자 두 곳에 묻고 둘 다 yes일 때만 통과, 한쪽만 yes면 확인(tagFitSplit). --max-calls는 제공자마다 따로 센다
   if (!flag('no-tag-fit')) {
-    let p = null;
-    try { p = provider(); } catch (e) { console.log(`[check] 태그 적합성 건너뜀: ${e.message}`); }
-    const complete = p ? cachedComplete(p, { maxCalls: Number(arg('max-calls', Infinity)) }) : async () => { throw new BudgetError(); };
-    const stat = await applyTagFit(results, { complete, tags: graph.tags, model: p?.model || '', log });
-    tagFit = { ...stat, model: p?.model || null, calls: p ? complete.calls() : 0, cacheHits: p ? complete.hits() : 0 };
-    console.log(`[check] 태그 적합성: 물은 후보 ${stat.asked} · 태그 yes ${stat.yes} · no ${stat.no} · 태그 다 빠져 실패 ${stat.failed} · 못 함 ${stat.pending} (LLM 호출 ${tagFit.calls}번, 캐시 ${tagFit.cacheHits}번)`);
+    const ps = tagFitProviders();
+    if (!ps.length) console.log('[check] 태그 적합성 건너뜀: 키가 있는 제공자가 없어요(값은 출력하지 않아요).');
+    else if (ps.length === 1) console.log(`[check] 태그 적합성: 키가 있는 제공자가 ${ps[0].id} 하나뿐이라 모두 단일 제공자로 남겨요.`);
+    const judges = ps.map(p => ({ id: p.id, model: p.model, complete: cachedComplete(p, { maxCalls: Number(arg('max-calls', Infinity)) }) }));
+    for (const j of judges) j.has = j.complete.has;
+    const stat = await applyTagFit(results, { judges: judges.length ? judges : [{ id: 'none', complete: async () => { throw new BudgetError(); } }], tags: graph.tags, log });
+    const calls = judges.map(j => `${j.id} ${j.complete.calls()}번(캐시 ${j.complete.hits()})`).join(', ');
+    tagFit = { ...stat, judges: judges.map(j => ({ id: j.id, model: j.model, calls: j.complete.calls(), cacheHits: j.complete.hits() })), calls: judges.reduce((a, j) => a + j.complete.calls(), 0), cacheHits: judges.reduce((a, j) => a + j.complete.hits(), 0) };
+    console.log(`[check] 태그 적합성(${judges.map(j => j.id).join('·') || '없음'}): 물은 후보 ${stat.asked} · 태그 yes ${stat.yes} · no ${stat.no} · 갈림 ${stat.split} · 태그 다 빠져 실패 ${stat.failed} · 단일 제공자 ${stat.single} · 못 함 ${stat.pending} (LLM ${calls || '0번'})`);
   }
   // 익숙함(T-213): 관심사 설정 rules.familiarity면 후보마다 LLM 한 번(캐시). no면 실패(unfamiliar), 가게·인물 이름이면 실패(storeName)
   let familiar = null;
