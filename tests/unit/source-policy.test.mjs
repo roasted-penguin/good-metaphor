@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { SOURCE_POLICY, classifySource, corroboration, checkNodeSources, isOfficialHost } from '../../tools/source-policy.mjs';
 import { validateGraph } from '../../extension/lib/graph.js';
-import { checkBatch, sourceProber, sourceTextSignals, renderSheet } from '../../tools/node-pipeline/check.mjs';
+import { checkBatch, sourceProber, sourceTextSignals, sourceTextChars, renderSheet, SOURCE_TEXT_MIN } from '../../tools/node-pipeline/check.mjs';
 import { buildPatch, applyPatch } from '../../tools/node-pipeline/apply.mjs';
 import { INTERESTS } from '../../tools/node-pipeline/sources.mjs';
 import { loadInterestGraph } from '../../tools/load-graph.mjs';
@@ -125,9 +125,13 @@ const cand = (over = {}) => ({
   sources: [OFF], ...over
 });
 // 가짜 출처 페이지: 사실과 겹치는 우리 말 페이지(지지), 사실을 통째로 담은 페이지(베낌), 상관없는 페이지
-const SUPPORT = '<html><body><p>길드원이 함께 기여할수록 길드의 단계가 오른다. 단계마다 혜택이 열리고, 기여가 모자라면 다음 혜택을 받을 수 없게 된다.</p></body></html>';
-const COPY = `<html><body><p>${FACTS.join(' ')}</p></body></html>`;
-const OTHER = '<html><body><p>요리 대회는 매주 열린다. 우승자는 모자를 받는다.</p></body></html>';
+// 실제 출처 페이지는 길어서 얇은 출처 표시(T-251, 200자 미만)에 걸리지 않게 사실과 상관없는 문단을 덧붙인다
+const FILLER = '<p>' + '봄비가 그치면 강변 산책로에 벚꽃잎이 쌓이고 자전거를 타는 사람들이 천천히 지나간다. '.repeat(5) + '</p>';
+const pad = html => html.replace('</body></html>', '') + FILLER + (html.includes('</body></html>') ? '</body></html>' : '');
+const SUPPORT = pad('<html><body><p>길드원이 함께 기여할수록 길드의 단계가 오른다. 단계마다 혜택이 열리고, 기여가 모자라면 다음 혜택을 받을 수 없게 된다.</p></body></html>');
+const SUPPORT_LONG = SUPPORT;
+const COPY = pad(`<html><body><p>${FACTS.join(' ')}</p></body></html>`);
+const OTHER = pad('<html><body><p>요리 대회는 매주 열린다. 우승자는 모자를 받는다.</p></body></html>');
 const fakeFetcher = pages => ({ get: async url => (url in pages ? { ok: true, status: 200, url, html: pages[url] } : { ok: false, status: 404, url }) });
 const runCheck = (cands, probe) => checkBatch(cands, { cfg: maple, graph, tags: graph.tags, blockTerms: [], probe });
 
@@ -157,7 +161,7 @@ test('check: 공식만이면 sourceKind를 붙이지 않는다(기존 그래프 
 
 test('check: 출처 페이지를 그대로 옮기면 베낌 실패(커뮤니티·공식 모두), 25자 이상이면 확인', async () => {
   const LONG = ['길드원이 함께 기여하면 길드 단계가 차례로 오르고 단계마다 새로운 혜택이 하나씩 열리는 구조다.', FACTS[1]];
-  const copyPage = `<html><body><p>${LONG[0]}</p></body></html>`;
+  const copyPage = pad(`<html><body><p>${LONG[0]}</p></body></html>`);
   const [r] = await runCheck([cand({ facts: LONG, sources: [OFF, NAMU] })], sourceProber(fakeFetcher({ [OFF]: SUPPORT, [NAMU]: copyPage }), maple));
   assert.ok(r.fails.includes('copiedSourceHeavy'), r.fails);
   const [o] = await runCheck([cand({ facts: LONG })], sourceProber(fakeFetcher({ [OFF]: copyPage }), maple));
@@ -226,7 +230,7 @@ test('check 식당: 블로그 + 커뮤니티 교차 확인은 통과(sourceKind 
   const rg = loadInterestGraph('restaurant');
   const BLOG = 'https://someone.tistory.com/12', BR = 'https://brunch.co.kr/@w/3';
   const facts = ['점심 손님이 한꺼번에 몰리면 자리가 비기를 기다리는 줄이 생긴다.', '자리가 빨리 비면 같은 시간에 더 많은 손님을 받는다.'];
-  const page = `<p>점심때 손님이 한꺼번에 몰리면 자리가 비기를 기다리는 줄이 길어진다. 자리가 빨리 비면 같은 시간에 손님을 더 받는다.</p>`;
+  const page = pad(`<p>점심때 손님이 한꺼번에 몰리면 자리가 비기를 기다리는 줄이 길어진다. 자리가 빨리 비면 같은 시간에 손님을 더 받는다.</p>`);
   const probe = sourceProber(fakeFetcher({ [BLOG]: page, [BR]: page }), rest);
   const c = (id, sources) => ({ id, label: id === 'lunch_wait' ? '점심 대기 줄' : '점심 대기 줄 둘', facts, tags: ['efficiency_metric'], aliases: [], edges: [], sources });
   const [ok, solo] = await checkBatch([c('lunch_wait', [BLOG, BR]), c('lunch_wait_b', [BLOG])], { cfg: rest, graph: rg, tags: rg.tags, blockTerms: [], probe });
@@ -234,4 +238,100 @@ test('check 식당: 블로그 + 커뮤니티 교차 확인은 통과(sourceKind 
   assert.equal(ok.node.sourceKind, 'community');
   assert.ok(ok.warns.includes('storeNameReview'), ok.warns);
   assert.ok(solo.fails.includes('communityUncorroborated'), solo.fails);
+});
+
+/* ───── T-248: 장면 출처 넓히기·받지 않는 공공 사이트·자동 요청 차단 ───── */
+
+test('classifySource 식당(T-248): 위키백과 글(/wiki/)은 커뮤니티 site wikipedia, 편집·검색 주소와 메이플은 밖', () => {
+  const k = u => classifySource(u, 'restaurant');
+  assert.deepEqual(k('https://ko.wikipedia.org/wiki/%EA%B1%B0%EB%9E%98_%EC%8A%A4%ED%83%AC%ED%94%84'), { kind: 'community', site: 'wikipedia' });
+  assert.equal(k('https://ko.wikipedia.org/w/index.php?title=x&action=edit'), null, 'robots가 막는 /w/');
+  assert.equal(k('https://en.wikipedia.org/wiki/Course_(food)'), null, '한국어판만');
+  assert.equal(classifySource('https://ko.wikipedia.org/wiki/x', 'maplestory'), null, '메이플 정책에는 없음');
+  // 위키백과 + 브런치 = 서로 다른 커뮤니티 사이트 2곳
+  assert.equal(corroboration(['https://ko.wikipedia.org/wiki/x', 'https://brunch.co.kr/@a/1'].map(k)).corroborated, true);
+});
+
+test('classifySource(T-248): refused 호스트는 공식 접미사(.go.kr)에 걸려도 받지 않는다(한국소비자원 robots 전체 금지)', () => {
+  assert.equal(classifySource('https://www.kca.go.kr/home/main.do', 'restaurant'), null);
+  assert.deepEqual(checkNodeSources({ sources: ['https://www.kca.go.kr/x'] }, 'restaurant'), ['sourceNotAllowed:https://www.kca.go.kr/x']);
+  assert.equal(classifySource('https://www.mfds.go.kr/x', 'restaurant').kind, 'official', '다른 .go.kr은 그대로');
+});
+
+test('check(T-248): 출처가 403이면 sourceBlocked로 실패(자동 요청 차단, 200 필수 규칙 그대로)', async () => {
+  const cf = { get: async url => (url.includes('namu') ? { ok: false, status: 403, url } : { ok: true, status: 200, url, html: SUPPORT }) };
+  const [r] = await runCheck([cand({ sources: [OFF, NAMU] })], sourceProber(cf, maple));
+  assert.equal(r.status, 'fail');
+  assert.ok(r.fails.includes('sourceBlocked'), r.fails);
+  assert.ok(r.notes.some(n => /403/.test(n)), r.notes);
+  // 공식 출처는 200이어도 막힌 커뮤니티 출처를 빼고 통과시키지 않는다(읽지 못한 출처를 근거로 남기지 않음)
+  assert.equal(r.fails.includes('sourceStatus'), false);
+});
+
+/* ───── T-251: 본문이 스크립트로 그려져 가져온 글이 얇은 출처 ───── */
+
+// 가져온 글이 수십 자뿐인 페이지(한국민족문화대백과·식품안전나라 모바일 글 꼴: 껍데기만 있고 본문은 스크립트가 그림)
+const THIN = '<html><head><script>render()</script></head><body><div id="app">길드 단계 안내</div></body></html>';
+const WIKI = 'https://ko.wikipedia.org/wiki/%EC%BD%94%EC%8A%A4_%EC%9A%94%EB%A6%AC';
+const BRUNCH = 'https://brunch.co.kr/@w/9';
+const GOV = 'https://www.foodsafetykorea.go.kr/m/x';
+
+test('sourceTextChars·SOURCE_TEXT_MIN(T-251): 공백 뺀 글자 수, 기준은 200자', () => {
+  assert.equal(SOURCE_TEXT_MIN, 200);
+  assert.equal(sourceTextChars('가 나\n다\t라'), 4);
+  assert.equal(sourceTextChars(''), 0);
+  assert.equal(sourceTextChars(undefined), 0);
+});
+
+test('check(T-251): 공식 출처 글이 200자 미만이면 확인(sourceTextThin), 실패는 아니다', async () => {
+  const [r] = await runCheck([cand()], sourceProber(fakeFetcher({ [OFF]: THIN }), maple));
+  assert.equal(r.status, 'warn', JSON.stringify(r.fails));
+  assert.ok(r.warns.includes('sourceTextThin'), r.warns);
+  assert.equal(r.fails.includes('sourceTextThin'), false);
+  assert.ok(r.notes.some(n => /출처 글이 짧음/.test(n) && /200자 미만/.test(n)), r.notes);
+  // 시트에서 숫자로 보이도록 출처 확인 줄에 글자 수를 남긴다(글 자체는 남기지 않음, D-5)
+  assert.equal(r.sourceChecks[0].chars, sourceTextChars('길드 단계 안내'));
+  assert.equal(r.sourceChecks[0].thin, true);
+  assert.doesNotMatch(JSON.stringify(r), /render\(\)/);
+});
+
+test('check(T-251): 커뮤니티 출처 글이 200자 미만이면 실패(그 출처는 받침으로 안 침)', async () => {
+  const [r] = await runCheck([cand({ sources: [OFF, NAMU] })], sourceProber(fakeFetcher({ [OFF]: SUPPORT_LONG, [NAMU]: THIN }), maple));
+  assert.equal(r.status, 'fail');
+  assert.ok(r.fails.includes('sourceTextThin'), r.fails);
+  assert.equal(r.warns.includes('sourceTextThin'), false, '같은 사유를 실패·확인 두 번 적지 않는다');
+  const [both] = await runCheck([cand({ sources: [OFF, NAMU] })], sourceProber(fakeFetcher({ [OFF]: THIN, [NAMU]: THIN }), maple));
+  assert.ok(both.fails.includes('sourceTextThin'), both.fails);
+  assert.equal(both.warns.includes('sourceTextThin'), false, '공식·커뮤니티 둘 다 얇아도 실패 한 번만');
+  assert.equal(both.notes.filter(n => /출처 글이 짧음/.test(n)).length, 2, '출처마다 한 줄');
+  // 식당: 위키백과 + 브런치 짝에서 한쪽이 비면 실패
+  const rest = INTERESTS.restaurant;
+  const rg = loadInterestGraph('restaurant');
+  const facts = ['앞 접시를 마쳐야 다음 접시가 나오는 순서가 정해져 있다.', '손님은 가게가 짠 흐름에 식사를 맡긴다.'];
+  const [w] = await checkBatch([{ id: 'course_meal_t', label: '코스 시험', facts, tags: ['progression_gate'], aliases: [], edges: [], sources: [WIKI, BRUNCH] }],
+    { cfg: rest, graph: rg, tags: rg.tags, blockTerms: [], probe: sourceProber(fakeFetcher({ [WIKI]: THIN, [BRUNCH]: pad(`<p>${facts.join(' ')}</p>`) }), rest) });
+  assert.ok(w.fails.includes('sourceTextThin'), w.fails);
+});
+
+test('check(T-251): 글이 아예 비어도(본문 0자) 얇은 출처로 본다, 200자 이상이면 표시 없음', async () => {
+  const [empty] = await runCheck([cand()], sourceProber(fakeFetcher({ [OFF]: '<html><body><script>x()</script></body></html>' }), maple));
+  assert.ok(empty.warns.includes('sourceTextThin'), empty.warns);
+  assert.equal(empty.sourceChecks[0].chars, 0);
+  const [ok] = await runCheck([cand()], sourceProber(fakeFetcher({ [OFF]: SUPPORT_LONG }), maple));
+  assert.equal(ok.warns.includes('sourceTextThin'), false, ok.warns);
+  assert.equal(ok.sourceChecks[0].thin, false);
+  // 식당 공식(식품안전나라 모바일 글)도 확인만
+  const rest = INTERESTS.restaurant;
+  const rg = loadInterestGraph('restaurant');
+  const [gov] = await checkBatch([{ id: 'food_label_t', label: '표시 시험', facts: ['포장에 적힌 표시를 보고 고른다.', '표시가 없으면 고르기 어렵다.'], tags: ['compliance_procedure'], aliases: [], edges: [], sources: [GOV] }],
+    { cfg: rest, graph: rg, tags: rg.tags, blockTerms: [], probe: sourceProber(fakeFetcher({ [GOV]: THIN }), rest) });
+  assert.ok(gov.warns.includes('sourceTextThin'), gov.warns);
+  assert.equal(gov.fails.includes('sourceTextThin'), false, gov.fails);
+});
+
+test('renderSheet(T-251): 얇은 출처는 출처 확인 줄에 글자 수와 표시를 보여 준다', async () => {
+  const rs = await runCheck([cand()], sourceProber(fakeFetcher({ [OFF]: THIN }), maple));
+  const md = renderSheet({ interest: 'maplestory', batch: 1, results: rs, pages: 0, generatedAt: 't' });
+  assert.match(md, /출처 확인\(공식\): .+글 \d+자, 얇음/);
+  assert.match(md, /확인 1건: .*출처 글이/);
 });

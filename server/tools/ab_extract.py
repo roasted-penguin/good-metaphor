@@ -63,6 +63,13 @@ tests/fixtures/ab_extract_tag_labels.json(범위 안 연결 90개 판정)과 대
 추상구조를 게임시스템으로 바꿔 묻기, 조합 키 " retype=on"). `--reuse-step1`이면 통째로 다시 쓸 줄이 없을 때 같은 모델의 아무
 2단계 줄에서 1단계 원본만 다시 쓰고, 확인 판본만 바꾸면 같은 2단계 판본·범위·retype의 다른 확인 줄에서 1·2단계 원본을 다시 쓴다.
     .venv/bin/python -m tools.ab_extract --models gemma4:12b --think off --steps two --tag-prompt v3 --tag-types wide --retype on --step1-tags verify-all --verify-prompt v3 --reuse-step1 --gate-denominator rule --subject-match strict
+이름 맞추기(T-246): 손 표시 시스템과 추출 개념은 `--name-match strict`(기본)로 맞춘다. 같은 이름·등록된 별칭과 완전 일치하거나,
+추출 이름 안에 표시 이름이 낱말 단위로 이어서 들 때만 같은 시스템이다("레벨" ↔ "레벨 차이 보정", "주간 보스" ↔ 별칭 "보스"는 다름).
+T-242·T-245 수치는 `--name-match loose`(공백 지우고 한쪽이 다른 쪽을 포함)로 다시 낼 수 있다.
+남은 고정본(T-246): `--glean on`은 1단계 뒤 놓친 게임시스템(글이 규칙을 말하는데 안 뽑힌 것)을 한 번 더 묻고 이름·근거가
+원문에 그대로 있는 것만 2단계로 묻는다(조합 키 " glean=on"). `--name-lines on`은 2단계 user 글에 개념 이름이 나온 줄을 덧붙인다
+(" lines=on"). `--reuse-step1`이면 glean은 끔 줄의 1단계 원본·2단계 응답을 다시 쓰고 새 개념만 묻는다.
+    .venv/bin/python -m tools.ab_extract --models gemma4:12b --think off --steps two --glean on --reuse-step1 --gate-denominator rule
 """
 from __future__ import annotations
 
@@ -85,8 +92,8 @@ if str(SERVER_DIR) not in sys.path:
 from app.extract import (  # noqa: E402
     DEFAULT_PROMPT, DEFAULT_STEP1_TAGS, DEFAULT_SUBJECT_MATCH, DEFAULT_VERIFY_AGREE, DEFAULT_TAG_LINK_TYPES, DEFAULT_TAG_PROMPT, ENTITY_TYPES,
     PROMPT_VARIANTS, STEP1_TAG_MODES, SUBJECT_MATCH_MODES, TAG_LINK_TYPE_MODES,
-    TAG_LINK_THRESHOLD, TAG_PROMPT_VARIANTS, _examples, _norm_name, _norm_type, build_extraction_config, concept_names,
-    DEFAULT_TAG_VERIFY, TAG_VERIFY_VARIANTS, drop_step1_tag_relations, retype_unknown_abstract, filter_example_copies, filter_extraction, parse_tag_links, parse_tag_verify,
+    TAG_LINK_THRESHOLD, TAG_PROMPT_VARIANTS, _examples, _get, _norm_name, _norm_type, build_extraction_config, concept_names,
+    DEFAULT_TAG_VERIFY, TAG_VERIFY_VARIANTS, drop_step1_tag_relations, retype_unknown_abstract, glean_entities, glean_system_prompt, glean_user, parse_glean, filter_example_copies, filter_extraction, parse_tag_links, parse_tag_verify,
     select_tag_links, step1_tag_relations, tag_link_additions, tag_link_system_prompt, tag_link_targets, tag_link_user,
     tag_verified, tag_verify_system_prompt, tag_verify_user,
 )
@@ -103,6 +110,11 @@ TAG_LABELS = SERVER_DIR / "tests" / "fixtures" / "ab_extract_tag_labels.json"
 # 규칙을 말하는 게임시스템 손 표시(T-242): 추출 결과를 보기 전에 청크 원문과 태그 목록만 보고 표시한 (청크, 시스템, 태그).
 # --gate-denominator rule이면 관문의 맞는 연결률 분모를 1단계가 뽑은 게임시스템 대신 이 표시로 바꾼다.
 RULE_SYSTEMS = SERVER_DIR / "tests" / "fixtures" / "ab_extract_rule_systems.json"
+# 표시 시스템 이름 맞추기(T-246): strict = 같은 이름·등록된 별칭과 완전 일치, 또는 추출 이름 안에 표시 이름이 낱말 단위로
+# 들어 있을 때만. loose = T-242 표시 파일 matching(공백 지우고 한쪽이 다른 쪽을 포함). 결과를 보기 전에 정해 커밋했다.
+NAME_MATCH_MODES = ("strict", "loose")
+DEFAULT_NAME_MATCH = "strict"
+NAME_WORD_SPLIT = re.compile(r"[\s·・,，/()\[\]{}<>「」『』'\"“”‘’:;!?~\-–—_+&]+")
 GATE_DENOMINATORS = ("system", "rule")  # system = 1단계가 뽑은 게임시스템(T-236), rule = 손 표시(T-242)
 OUT_DIR = SERVER_DIR.parent / ".tmp" / "ab-extract"
 OLLAMA = "http://127.0.0.1:11434"
@@ -267,17 +279,38 @@ def _rule_key(name: Any) -> str:
     return _flat(_norm_name(name)).lower()
 
 
-def rule_matches(name: str, entry: Mapping[str, Any]) -> bool:
-    """추출 개념 이름이 손 표시 시스템(entry: names = 정규화한 이름·별칭)과 같은 시스템인지(T-242, 표시 파일 matching).
-    공백을 지우고 소문자로 바꾼 뒤 같거나 한쪽이 다른 쪽을 포함하면 같다."""
+def _rule_words(name: Any) -> tuple[str, ...]:
+    """이름을 낱말로 나눈다(소문자, 공백·가운뎃점·쉼표·괄호·따옴표·줄표 등에서 끊음). 낱말 단위 포함 판정용(T-246)."""
+    return tuple(w for w in NAME_WORD_SPLIT.split(_norm_name(name).lower()) if w)
+
+
+def _contains_words(outer: tuple[str, ...], inner: tuple[str, ...]) -> bool:
+    """outer 낱말 열 안에 inner 낱말 열이 이어서 그대로 있는지(낱말 경계를 지킴, 부분 문자열은 아님)."""
+    k = len(inner)
+    return 0 < k <= len(outer) and any(outer[i:i + k] == inner for i in range(len(outer) - k + 1))
+
+
+def rule_matches(name: str, entry: Mapping[str, Any], mode: str | None = None) -> bool:
+    """추출 개념 이름이 손 표시 시스템(entry: system, names = 정규화한 이름·별칭)과 같은 시스템인지.
+
+    strict(T-246, 기본): 공백을 지우고 소문자로 바꿔 표시 이름이나 등록된 별칭 중 하나와 같거나, 추출 이름의 낱말 열 안에
+    표시 이름(별칭 아님)의 낱말 열이 이어서 그대로 들어 있을 때만 같다. 추출 이름이 더 짧은 쪽("레벨" ↔ "레벨 차이 보정")과
+    별칭 포함("주간 보스" ↔ 별칭 "보스")은 맞지 않는다. 낱말 경계를 지키므로 "메소마켓"은 "메소"를 포함하지 않는다.
+    loose(T-242, 표시 파일 matching): 공백을 지우고 소문자로 같거나 한쪽이 다른 쪽을 포함하면 같다."""
+    mode = mode or entry.get("match") or DEFAULT_NAME_MATCH
     n = _rule_key(name)
-    return bool(n) and any(n == c or c in n or n in c for c in entry["names"])
+    if not n:
+        return False
+    if mode == "loose":
+        return any(n == c or c in n or n in c for c in entry["names"])
+    return n in entry["names"] or _contains_words(_rule_words(name), _rule_words(entry["system"]))
 
 
-def load_rule_systems(path: Path = RULE_SYSTEMS,
-                      graph: Mapping[str, Any] | None = None) -> dict[str, list[dict[str, Any]]]:
+def load_rule_systems(path: Path = RULE_SYSTEMS, graph: Mapping[str, Any] | None = None,
+                      name_match: str = DEFAULT_NAME_MATCH) -> dict[str, list[dict[str, Any]]]:
     """손 표시 파일 → {청크: [{system, names(정규화 이름·별칭), tags(정규화 태그 라벨)}]}. 고정본·홀드아웃을 합친다
-    (청크 id가 겹치지 않는다). graph를 주면 태그 id를 라벨로 바꾸고, 없으면 id 그대로 둔다. 파일이 없으면 빈 dict."""
+    (청크 id가 겹치지 않는다). graph를 주면 태그 id를 라벨로 바꾸고, 없으면 id 그대로 둔다. 파일이 없으면 빈 dict.
+    name_match(strict·loose, T-246)는 항목의 match에 담아 rule_matches가 쓴다."""
     if not path.exists():
         return {}
     data = json.loads(path.read_text(encoding="utf-8"))
@@ -286,7 +319,8 @@ def load_rule_systems(path: Path = RULE_SYSTEMS,
     for x in [*data.get("fixture", []), *data.get("holdout", [])]:
         names = {_rule_key(n) for n in [x["system"], *x.get("aliases", [])]} - {""}
         tags = {_flat(_norm_name(label.get(t, t))) for t in x["tags"]}
-        out.setdefault(x["chunkId"], []).append({"system": x["system"], "names": names, "tags": tags})
+        out.setdefault(x["chunkId"], []).append({"system": x["system"], "names": names, "tags": tags,
+                                                 "match": name_match})
     return out
 
 
@@ -545,7 +579,7 @@ def should_abort(err: BaseException) -> bool:
 
 def combo_key(model: str, think: bool, prompt: str = DEFAULT_PROMPT, steps: str = "one",
               tag_prompt: str = "v1", step1_tags: str = "keep", verify_prompt: str = "v1",
-              types: str = "system", retype: bool = False) -> str:
+              types: str = "system", retype: bool = False, glean: bool = False, lines: bool = False) -> str:
     """조합 키. v1(기본) 프롬프트·한 단계는 T-413·T-185 결과 줄과 같은 키를 쓰려고 접미사를 붙이지 않는다.
     2단계 프롬프트가 v1이 아니면(T-236, 운영 기본 v2여도) " tag=v2"가 붙는다(한 단계에는 2단계 프롬프트가 없어 붙이지 않음)."""
     key = f"{model} think={'on' if think else 'off'}"
@@ -560,11 +594,27 @@ def combo_key(model: str, think: bool, prompt: str = DEFAULT_PROMPT, steps: str 
         key += f" types={types}"
     if retype:  # T-245, 목록 밖 추상구조를 게임시스템으로 바꿔 묻기(끔은 접미사 없음)
         key += " retype=on"
+    if glean:  # T-246, 놓친 게임시스템 다시 묻기(끔은 접미사 없음)
+        key += " glean=on"
+    if lines:  # T-246, 2단계에 개념이 나온 줄 단서(끔은 접미사 없음)
+        key += " lines=on"
     if step1_tags == "keep":  # T-238, keep(T-236까지)은 접미사 없음
         return key
     key += f" s1={step1_tags}"
     # 확인 프롬프트 판본은 확인 호출이 있을 때만, v1이 아니면 붙인다(운영 기본 v2여도, 처음 실측 줄 키를 그대로 두려고)
     return key if verify_prompt == "v1" or step1_tags == "drop" else f"{key} vp={verify_prompt}"
+
+
+def with_glean(row: Mapping[str, Any], ents: list, text: str, vocabulary: Iterable[str]) -> list:
+    """줄에 놓친 게임시스템 응답(glean, T-246)이 있으면 그 개념을 더한 엔티티 목록. 응답이 JSON이 아니면 그대로."""
+    g = row.get("glean")
+    if not g or g.get("error"):
+        return ents
+    try:
+        items = parse_glean(g.get("content") or "")
+    except ValueError:
+        return ents
+    return [*ents, *glean_entities(items, text, ents, vocabulary)]
 
 
 def apply_steps(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], graph: Mapping[str, Any],
@@ -584,6 +634,7 @@ def apply_steps(row: Mapping[str, Any], text: str, vocabulary: Iterable[str], gr
     if row.get("retype"):  # T-245: 글에 있는 목록 밖 추상구조 이름은 게임시스템으로(2단계가 물은 것과 같게)
         ents = retype_unknown_abstract(ents, vocabulary, text)
     ents, rels, dropped = filter_example_copies(text, ents, rels, row.get("prompt") or DEFAULT_PROMPT)
+    ents = with_glean(row, ents, text, vocabulary)  # T-246: 1단계가 놓친 게임시스템(2단계가 물은 것과 같게)
     v2 = (row.get("tagPrompt") or "v1") != "v1"  # subject 확인(v2·v3). tagPrompt가 없는 줄은 T-233(v1)
     info = {"exampleDropped": dropped, "calls": 0, "callFails": 0, "linkedByStep2": 0, "added": 0, "links": [],
             "why": {"outside": 0, "low": 0, "evidence": 0, "subject": 0, "dup": 0, "over": 0}}
@@ -843,7 +894,7 @@ def run_one(chat: Any, text: str) -> dict[str, Any]:
 def run_two(chat: Any, tag_chat: Any, text: str, vocabulary: Iterable[str],
             prompt: str = DEFAULT_PROMPT, step1: Mapping[str, Any] | None = None,
             types: str = DEFAULT_TAG_LINK_TYPES, step2_cache: Mapping[str, Mapping[str, Any]] | None = None,
-            retype: bool = False) -> dict[str, Any]:
+            retype: bool = False, glean_chat: Any = None, lines: bool = False) -> dict[str, Any]:
     """청크 하나를 두 단계로: run_one(1단계) → 예시 베낌을 거른 뒤 tag_link_targets의 개념마다 tag_chat(2단계).
     시간은 단계별로 남긴다. 베낀 개념은 어차피 버리므로 2단계로 묻지 않는다.
 
@@ -873,6 +924,22 @@ def run_two(chat: Any, tag_chat: Any, text: str, vocabulary: Iterable[str],
     if retype:  # T-245: 줄에 표시해 표 계산·확인 호출이 같은 엔티티를 쓰게
         r["retype"] = True
         ents = retype_unknown_abstract(ents, vocabulary, text)
+    if glean_chat is not None:  # T-246: 놓친 게임시스템을 한 번 더 묻고, 고른 것을 2단계로 묻는다
+        t0 = time.monotonic()
+        g: dict[str, Any] = {}
+        try:
+            data = asyncio.run(glean_chat(glean_user(text, [_get(e, "entity_name", "name") for e in ents])))
+            g["content"] = (data.get("message") or {}).get("content") or ""
+        except Exception as e:  # noqa: BLE001  다시 묻기 실패는 더하는 개념 없이 넘어간다
+            g["error"] = f"{type(e).__name__}: {e}"[:300]
+            if should_abort(e):
+                return {"seconds": r["seconds"] + time.monotonic() - t0, "error": g["error"], "abort": True}
+        g["seconds"] = time.monotonic() - t0
+        r["glean"] = g
+        r["step2Seconds"] += g["seconds"]
+        ents = with_glean(r, ents, text, vocabulary)
+    if lines:
+        r["nameLines"] = True
     for ent in tag_link_targets(ents, rels, vocabulary, types, text):
         if step2_cache and ent["name"] in step2_cache:
             prev = dict(step2_cache[ent["name"]])
@@ -883,7 +950,7 @@ def run_two(chat: Any, tag_chat: Any, text: str, vocabulary: Iterable[str],
         t0 = time.monotonic()
         call: dict[str, Any] = {"entity": ent["name"]}
         try:
-            data = asyncio.run(tag_chat(tag_link_user(text, ent)))
+            data = asyncio.run(tag_chat(tag_link_user(text, ent, lines)))
             msg = data.get("message") or {}
             call.update(content=msg.get("content") or "", promptTokens=data.get("prompt_eval_count"),
                         outputTokens=data.get("eval_count"))
@@ -967,7 +1034,8 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
            deadline: datetime | None = None, steps: Iterable[str] = ("one",),
            tag_prompt: str = DEFAULT_TAG_PROMPT, reuse_step1: bool = False, step1_tags: str = "keep",
            fixture: Path = FIXTURE, verify_prompt: str = DEFAULT_TAG_VERIFY,
-           types: str = DEFAULT_TAG_LINK_TYPES, retype: bool = False) -> None:
+           types: str = DEFAULT_TAG_LINK_TYPES, retype: bool = False, glean: bool = False,
+           lines: bool = False) -> None:
     """조합마다 청크를 차례로. early_stop이면 파싱 실패가 허용 수를 넘는 순간 그 조합을 멈춘다(관문 탈락 확정).
     느린 맥에서 청크마다 600초 타임아웃을 다 기다리지 않으려고 둔다(T-413).
 
@@ -981,7 +1049,11 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
 
     types(T-240)가 wide면 조합 키에 " types=wide"가 붙는다. reuse_step1이면 keep 줄은 같은 2단계 판본의 게임시스템만(system)
     keep 줄에서 1단계 원본과 게임시스템 2단계 응답을 다시 쓰고 넓힌 개념만 새로 묻는다. 확인 호출은 어느 조합이든 같은
-    청크·같은 확인 프롬프트로 이미 한 짝이면 그 응답을 다시 쓴다(같은 짝을 두 번 묻지 않는다)."""
+    청크·같은 확인 프롬프트로 이미 한 짝이면 그 응답을 다시 쓴다(같은 짝을 두 번 묻지 않는다).
+
+    glean(T-246)이면 1단계 뒤 놓친 게임시스템을 한 번 더 묻고(조합 키 " glean=on"), lines(T-246)면 2단계 user 글에 개념이 나온
+    줄을 덧붙인다(" lines=on"). reuse_step1이면 glean은 같은 2단계 판본·범위·retype의 lines 끔 줄에서 1단계 원본과 2단계 응답을
+    다시 쓰고 새로 더한 개념만 묻는다. lines는 2단계 글이 달라 1단계 원본만 다시 쓴다."""
     from app.config import Settings
 
     graph = Settings.from_env().common_graph()
@@ -1006,7 +1078,8 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
             s1 = step1_tags if step == "two" else "keep"
             ty = types if step == "two" else "system"
             rt = retype and step == "two"
-            key = combo_key(model, think, prompt, step, tag_prompt, s1, verify_prompt, ty, rt)
+            gl, nl = glean and step == "two", lines and step == "two"
+            key = combo_key(model, think, prompt, step, tag_prompt, s1, verify_prompt, ty, rt, gl, nl)
             reuse: dict[str, Mapping[str, Any]] = {}
             # 1단계 원본만 다시 쓰기(T-245): 같은 모델·thinking·1단계 프롬프트의 아무 2단계 줄. 2단계 판본이나 retype을 바꿔
             # 통째로 다시 쓸 줄(reuse)이 없을 때 1단계를 다시 부르지 않으려고 둔다
@@ -1021,7 +1094,7 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
                 src = combo_key(model, think, prompt, "two", tag_prompt)
             else:
                 src = combo_key(model, think, prompt, "two", "v1" if s1 == "keep" else tag_prompt, types=ty)
-            if reuse_step1 and step == "two" and src != key and not rt:
+            if reuse_step1 and step == "two" and src != key and not rt and not gl and not nl:
                 reuse = {r["chunk"]: r for r in _load_rows(rows_path)
                          if r["combo"] == src and not r.get("error") and "entitiesRaw" in r}
                 if s1 == "keep" and ty != "system":
@@ -1038,12 +1111,24 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
                     if (r.get("model") == model and r.get("think") == think and (r.get("prompt") or DEFAULT_PROMPT) == prompt
                             and r.get("steps") == "two" and r.get("tagPrompt") == tag_prompt
                             and (r.get("tagTypes") or "system") == ty and bool(r.get("retype")) == rt
+                            and bool(r.get("glean")) == gl and bool(r.get("nameLines")) == nl
                             and r.get("step1Tags") in ("verify", "verify-all") and r.get("verifyPrompt") != verify_prompt
                             and not r.get("error") and "entitiesRaw" in r and r["chunk"] not in reuse):
                         prev_row = {k: v for k, v in r.items()
                                     if k not in ("step1Verify", "step2Verify", "verifySeconds", "verifyPrompt", "step1Tags")}
                         prev_row["seconds"] = float(r.get("step1Seconds") or 0.0) + float(r.get("step2Seconds") or 0.0)
                         reuse[r["chunk"]] = prev_row
+            if reuse_step1 and gl and not nl:
+                # 놓친 게임시스템 다시 묻기(T-246): 같은 2단계 판본·범위·retype의 glean 끔 줄에서 1단계 원본과 2단계 응답을 다시
+                # 쓰고(통째로 다시 쓸 줄이 없는 청크만), 새로 더한 개념만 2단계로 묻는다
+                for r in _load_rows(rows_path):
+                    if (r.get("model") == model and r.get("think") == think and (r.get("prompt") or DEFAULT_PROMPT) == prompt
+                            and r.get("steps") == "two" and (r.get("tagPrompt") or "v1") == tag_prompt
+                            and (r.get("tagTypes") or "system") == ty and bool(r.get("retype")) == rt
+                            and not r.get("glean") and not r.get("nameLines") and not r.get("error")
+                            and "entitiesRaw" in r and r["chunk"] not in reuse and r["chunk"] not in step2_cache):
+                        step1_any[r["chunk"]] = r
+                        step2_cache[r["chunk"]] = {x["entity"]: x for x in r.get("step2") or [] if not x.get("error")}
             verify_cache: dict[str, dict[tuple[str, str], Mapping[str, Any]]] = {}  # 청크 → 짝 → 이전 확인 응답(T-240)
             for r in _load_rows(rows_path):
                 if r.get("verifyPrompt", "v1") == verify_prompt and r.get("think") == think:
@@ -1063,6 +1148,7 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
             tag_chat = make_ollama_chat(base, model, tag_system, think) if step == "two" else None
             verify_chat = (make_ollama_chat(base, model, tag_verify_system_prompt(graph, verify_prompt), think)
                            if step == "two" and s1 in ("verify", "verify-all") else None)
+            glean_chat = make_ollama_chat(base, model, glean_system_prompt(), think) if gl else None
             stop = False
             # drop을 keep 줄에서 만들 때는 모델 호출이 없다(T-238). 그때는 모델을 올리지 않는다
             offline = s1 == "drop" and all(c["id"] in reuse for c in todo)
@@ -1083,11 +1169,15 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
                         r = {k: v for k, v in reuse[c["id"]].items() if k != "combo"}  # 1단계·2단계 원본 그대로(T-238)
                     else:
                         s1_row = reuse.get(c["id"]) if s1 == "keep" else None
-                        if s1_row is None and not step2_cache.get(c["id"]):
+                        if s1_row is None and (gl or not step2_cache.get(c["id"])):
                             s1_row = step1_any.get(c["id"])
-                        r = (run_two(chat, tag_chat, c["text"], vocab, prompt, s1_row, ty, step2_cache.get(c["id"]), rt)
+                        r = (run_two(chat, tag_chat, c["text"], vocab, prompt, s1_row, ty, step2_cache.get(c["id"]), rt,
+                                     glean_chat, nl)
                              if tag_chat else run_one(chat, c["text"]))
                     if verify_chat and not r.get("abort"):
+                        # 새로 부른 run_two 결과에는 줄 메타가 없어 apply_steps가 한 단계 줄로 보고 2단계 연결을 확인하지 않았다
+                        # (T-246에서 찾음). 확인 전에 판본·범위를 붙여 준다
+                        r = {**r, "steps": step, "prompt": prompt, "tagPrompt": tag_prompt, "tagTypes": ty}
                         r = run_verify(verify_chat, c["text"], r, vocab, graph, prompt, step2=s1 == "verify-all",
                                        cache=verify_cache.get(c["id"]))
                     if r.get("abort"):
@@ -1126,7 +1216,7 @@ def run_ab(models: Iterable[str], thinks: Iterable[bool], limit: int, out_dir: P
 def report(out_dir: Path, limit: int | None = None,
            threshold: float = TAG_LINK_THRESHOLD, fixture: Path = FIXTURE,
            subject_mode: str = DEFAULT_SUBJECT_MATCH, agree: bool = False,
-           denominator: str = "system") -> tuple[str, dict, str | None]:
+           denominator: str = "system", name_match: str = DEFAULT_NAME_MATCH) -> tuple[str, dict, str | None]:
     from app.config import Settings
 
     graph = Settings.from_env().common_graph()
@@ -1135,7 +1225,7 @@ def report(out_dir: Path, limit: int | None = None,
     examples = {p: example_entity_names(p) for p in PROMPT_VARIANTS}
     known = graph_tag_pairs(graph)
     labels = load_tag_labels()
-    rules = load_rule_systems(RULE_SYSTEMS, graph)
+    rules = load_rule_systems(RULE_SYSTEMS, graph, name_match)
     chunks = {c["id"]: c for c in json.loads(Path(fixture).read_text(encoding="utf-8"))["chunks"][:limit]}
     by_combo: dict[str, list[dict]] = {}
     for r in _load_rows(out_dir / "rows.jsonl"):
@@ -1193,6 +1283,10 @@ def main(argv: list[str] | None = None) -> int:
                     help=f"2단계로 물을 개념 범위({','.join(TAG_LINK_TYPE_MODES)}, T-240). wide = 규칙처럼 쓰인 아이템·지역·보스·재화도")
     ap.add_argument("--retype", default="off", choices=("on", "off"),
                     help="목록 밖 추상구조 중 글에 이름이 있는 것을 게임시스템으로 바꿔 2단계로 묻는다(T-245, 조합 키 retype=on)")
+    ap.add_argument("--glean", default="off", choices=("on", "off"),
+                    help="1단계 뒤 놓친 게임시스템(글이 규칙을 말하는데 안 뽑힌 것)을 한 번 더 묻고 2단계로 묻는다(T-246, 조합 키 glean=on)")
+    ap.add_argument("--name-lines", default="off", choices=("on", "off"),
+                    help="2단계 user 글에 개념 이름이 나온 줄을 덧붙인다(T-246, 조합 키 lines=on)")
     ap.add_argument("--subject-match", default=DEFAULT_SUBJECT_MATCH,
                     help=f"subject 맞추기({','.join(SUBJECT_MATCH_MODES)}, T-240, 표 계산에만 쓴다)")
     ap.add_argument("--agree", default="on" if DEFAULT_VERIFY_AGREE else "off", choices=("on", "off"),
@@ -1200,6 +1294,9 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--gate-denominator", default="system", choices=GATE_DENOMINATORS,
                     help="관문 맞는 연결률의 분모(T-242). system = 1단계가 뽑은 게임시스템, rule = 규칙을 말하는 게임시스템 손 표시"
                          "(tests/fixtures/ab_extract_rule_systems.json). 표 계산에만 쓴다")
+    ap.add_argument("--name-match", default=DEFAULT_NAME_MATCH, choices=NAME_MATCH_MODES,
+                    help="손 표시 시스템 이름 맞추기(T-246). strict = 같은 이름·별칭 또는 추출 이름 안에 표시 이름이 낱말로 듦, "
+                         "loose = T-242 포함 규칙. 표 계산에만 쓴다")
     ap.add_argument("--fixture", default=str(FIXTURE), help="청크 고정본 경로(기본: 규칙 고를 때 쓴 20청크)")
     ap.add_argument("--limit", type=int, default=20)
     ap.add_argument("--full", action="store_true", help="관문 탈락이 확정돼도 끝까지 돌린다(조기 중단 끔)")
@@ -1244,11 +1341,11 @@ def main(argv: list[str] | None = None) -> int:
                early_stop=not args.full, prompts=prompts, deadline=deadline, steps=steps,
                tag_prompt=args.tag_prompt, reuse_step1=args.reuse_step1, step1_tags=args.step1_tags,
                fixture=Path(args.fixture), verify_prompt=args.verify_prompt, types=args.tag_types,
-               retype=args.retype == "on")
+               retype=args.retype == "on", glean=args.glean == "on", lines=args.name_lines == "on")
     if args.subject_match not in SUBJECT_MATCH_MODES:
         ap.error(f"--subject-match는 {','.join(SUBJECT_MATCH_MODES)} 중에서 골라 주세요: {args.subject_match}")
     table, _, best = report(out_dir, args.limit, args.tag_threshold, Path(args.fixture), args.subject_match, args.agree == "on",
-                               args.gate_denominator)
+                               args.gate_denominator, args.name_match)
     print(table)
     print(f"기본값 후보: {best or '없음(관문을 넘은 조합 없음, 지금 기본값 유지)'}")
     return 0

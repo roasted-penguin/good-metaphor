@@ -18,7 +18,7 @@ TAG_ORDER = [
     "fixed_cost_leverage", "vendor_lock_in", "brokerage_fee", "compliance_procedure",
     "queue_rationing", "self_service", "time_window",
     # T-223
-    "limited_attempts", "risk_reward_tradeoff",
+    "limited_attempts", "risk_reward_tradeoff", "cooling_off",
 ]
 PROV = {"sources": ["https://maplestory.nexon.com/News/Update/799"], "verifiedAt": "2026-10-11"}
 

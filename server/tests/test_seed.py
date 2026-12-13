@@ -241,12 +241,12 @@ def test_provenance_fields_do_not_change_seed(graph):
 SOURCE_POLICY = REPO_ROOT / "extension" / "data" / "common" / "source-policy.json"
 
 
-def _classify(url, policy):
-    """tools/source-policy.mjs classifySource와 같은 판정: (kind, site) 또는 None."""
+def _classify(url, policy, refused=()):
+    """tools/source-policy.mjs classifySource와 같은 판정: (kind, site) 또는 None. refused 호스트는 공식 접미사에 걸려도 None(T-248)."""
     from urllib.parse import urlparse
 
     u = urlparse(url)
-    if u.scheme != "https":
+    if u.scheme != "https" or any(r["host"] == u.hostname for r in refused):
         return None
 
     def hit(rule):
@@ -268,6 +268,11 @@ def test_source_policy_classify_and_corroborate():
     assert _classify("https://namu.wiki/history/x", policy) is None
     assert _classify("http://namu.wiki/w/x", policy) is None
     assert _classify("https://blog.naver.com/x", policy) is None
+    whole = json.loads(SOURCE_POLICY.read_text(encoding="utf-8"))
+    rest = whole["interests"]["restaurant"]
+    assert _classify("https://www.mfds.go.kr/x", rest, whole["refused"]) == ("official", "official")
+    assert _classify("https://www.kca.go.kr/x", rest, whole["refused"]) is None
+    assert _classify("https://ko.wikipedia.org/wiki/x", rest, whole["refused"]) == ("community", "wikipedia")
 
 
 def test_real_graph_nodes_have_provenance(graph):
@@ -275,10 +280,11 @@ def test_real_graph_nodes_have_provenance(graph):
     import re
     from datetime import date
 
-    policy = json.loads(SOURCE_POLICY.read_text(encoding="utf-8"))["interests"]["maplestory"]
+    whole = json.loads(SOURCE_POLICY.read_text(encoding="utf-8"))
+    policy = whole["interests"]["maplestory"]
     for n in graph["nodes"]:
         assert n.get("sources"), n["id"]
-        classes = [_classify(u, policy) for u in n["sources"]]
+        classes = [_classify(u, policy, whole["refused"]) for u in n["sources"]]
         assert all(classes), (n["id"], n["sources"])
         official = sum(1 for k, _ in classes if k == "official")
         sites = {s for k, s in classes if k == "community"}

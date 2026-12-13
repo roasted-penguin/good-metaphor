@@ -408,18 +408,19 @@ def test_apply_steps_tag_prompt_v2_checks_subject_and_lists_links(vocab, graph):
 
 
 def test_tag_labels_fixture_is_well_formed(vocab):
-    """손 판정 파일(T-236, T-238 홀드아웃, T-240 wide 연결, T-242 1단계 v3 연결, T-245 2단계 v3·retype 연결 더함): 청크는 고정본·홀드아웃에, 라벨은 통제 어휘에, 같은 (청크, 개념, 태그)는 한 번."""
+    """손 판정 파일(T-236, T-238 홀드아웃, T-240 wide 연결, T-242 1단계 v3 연결, T-245 2단계 v3·retype 연결, T-246 기본 재실행·glean 연결 더함): 청크는 고정본·홀드아웃에, 라벨은 통제 어휘에, 같은 (청크, 개념, 태그)는 한 번."""
     data = json.loads(ab.TAG_LABELS.read_text(encoding="utf-8"))
     tune = {c["id"] for c in json.loads(ab.FIXTURE.read_text(encoding="utf-8"))["chunks"]}
     hold = {c["id"] for c in json.loads(ab.HOLDOUT_FIXTURE.read_text(encoding="utf-8"))["chunks"]}
     labels = data["labels"]
-    assert len(labels) == 203 and sum(x["ok"] for x in labels) == 115
+    assert len(labels) == 213 and sum(x["ok"] for x in labels) == 120
     assert all(x["chunk"] in tune | hold and x["label"] in vocab and isinstance(x["ok"], bool) for x in labels)
     assert {x["from"] for x in labels} == {"2단계 v1", "2단계 v2", "1단계(한 번 추출)", "1단계(2단계 실행)",
                                           "홀드아웃 2단계 v2(T-238)", "고정본 2단계 wide(T-240)", "홀드아웃 2단계 wide(T-240)",
-                                          "고정본 1단계 v3(T-242)", "홀드아웃 1단계 v3(T-242)", "고정본 2단계 v3·retype(T-245)", "홀드아웃 2단계 v3·retype(T-245)"}
+                                          "고정본 1단계 v3(T-242)", "홀드아웃 1단계 v3(T-242)", "고정본 2단계 v3·retype(T-245)", "홀드아웃 2단계 v3·retype(T-245)",
+                                          "홀드아웃 기본 재실행(T-246)", "고정본 기본 재실행(T-246)", "고정본 glean(T-246)"}
     held = [x for x in labels if x["chunk"] in hold]
-    assert len(held) == 85 and all(x["from"].startswith("홀드아웃") for x in held)
+    assert len(held) == 90 and all(x["from"].startswith("홀드아웃") for x in held)
     assert all(x["chunk"] in tune for x in labels if x["from"] == "고정본 2단계 wide(T-240)")
     assert len(ab.load_tag_labels()) == len(labels)  # 같은 (청크, 개념, 태그)는 한 번
     assert all(x.get("why") for x in labels if not x["ok"])  # 틀린 것엔 이유
@@ -824,11 +825,40 @@ def _rules(*entries):
             for s, aliases, tags in entries]
 
 
-def test_rule_matches_by_name_or_alias_containment():
+def test_rule_matches_loose_is_t242_containment():
     e = _rules(("메소마켓", ["메소 마켓"], ["기간당 한도"]))[0]
-    assert ab.rule_matches("메소마켓", e) and ab.rule_matches("메소 마켓 거래", e)
-    assert ab.rule_matches("마켓", e)  # 한쪽이 다른 쪽을 포함(표시 파일 matching 그대로)
-    assert not ab.rule_matches("메이플 옥션", e) and not ab.rule_matches("", e)
+    assert ab.rule_matches("메소마켓", e, "loose") and ab.rule_matches("메소 마켓 거래", e, "loose")
+    assert ab.rule_matches("마켓", e, "loose")  # 한쪽이 다른 쪽을 포함(표시 파일 matching 그대로)
+    assert not ab.rule_matches("메이플 옥션", e, "loose") and not ab.rule_matches("", e, "loose")
+
+
+def test_rule_matches_strict_exact_or_whole_word_containment():
+    """T-246 엄격 규칙: 같은 이름·별칭 완전 일치, 또는 추출 이름 안에 표시 이름이 낱말 단위로 이어서 들 때만."""
+    lv = _rules(("레벨 차이 보정", ["레벨 차이"], ["최소 요구 조건"]))[0]
+    assert ab.rule_matches("레벨 차이 보정", lv) and ab.rule_matches("레벨차이보정", lv)  # 공백 무시 완전 일치
+    assert ab.rule_matches("레벨 차이", lv) and ab.rule_matches("레벨  차이", lv)  # 별칭 완전 일치
+    assert not ab.rule_matches("레벨", lv)  # 추출 이름이 표시 이름의 일부일 뿐(T-246 줄 예시)
+    assert ab.rule_matches("레벨 차이 보정 시스템", lv)  # 표시 이름이 낱말 단위로 들어 있음
+    boss = _rules(("보스 파티 모집", ["보스"], ["최소 요구 조건"]))[0]
+    assert ab.rule_matches("보스", boss)  # 별칭과 완전 일치
+    assert not ab.rule_matches("주간 보스", boss)  # 별칭은 포함으로 맞추지 않음(T-246 줄 예시)
+    assert not ab.rule_matches("보스 파티", boss)  # 표시 이름보다 짧은 쪽
+    mm = _rules(("메소", [], ["기간당 한도"]))[0]
+    assert not ab.rule_matches("메소마켓", mm)  # 낱말 경계 안의 부분 문자열은 아님
+    assert ab.rule_matches("메소 마켓", mm) and ab.rule_matches("메소·마켓", mm)  # 낱말로 들어 있음
+    assert not ab.rule_matches("", mm) and not ab.rule_matches("메이플 옥션", mm)
+    hexa = _rules(("HEXA 코어", [], ["확률형 강화"]))[0]
+    assert ab.rule_matches("hexa 코어 강화", hexa) and not ab.rule_matches("HEXA", hexa)
+
+
+def test_rule_matches_mode_from_loaded_entry(tmp_path):
+    """load_rule_systems(name_match=...)가 항목에 맞추기 방식을 담고, 기본은 strict."""
+    p = tmp_path / "r.json"
+    p.write_text(json.dumps({"fixture": [{"chunkId": "a", "system": "레벨 차이 보정", "aliases": [], "tags": ["x"]}]},
+                            ensure_ascii=False), encoding="utf-8")
+    assert ab.DEFAULT_NAME_MATCH == "strict"
+    assert not ab.rule_matches("레벨", ab.load_rule_systems(p)["a"][0])
+    assert ab.rule_matches("레벨", ab.load_rule_systems(p, name_match="loose")["a"][0])
 
 
 def test_rule_metrics_counts_correct_and_pair_recall():
@@ -851,6 +881,7 @@ def test_load_rule_systems_maps_tag_ids_and_merges_sets(tmp_path):
     graph = {"tags": [{"id": "periodic_cap", "label": "기간당 한도"}, {"id": "cooldown", "label": "재사용 대기"}]}
     r = ab.load_rule_systems(p, graph)
     assert set(r) == {"a", "b"} and r["a"][0]["tags"] == {"기간당한도"} and r["a"][0]["names"] == {"메소마켓"}
+    assert r["a"][0]["match"] == "strict"
     assert ab.load_rule_systems(tmp_path / "없음.json") == {}
 
 
@@ -976,3 +1007,108 @@ def test_run_ab_verify_prompt_change_reuses_both_steps(tmp_path, monkeypatch, vo
     assert calls["tag"] == 0 and calls["verify"] == 1 and new["verifyPrompt"] == "v3"
     assert new["step2"] == old["step2"] and [c["entity"] for c in new["step2Verify"]] == ["파티"]
     assert new["seconds"] < 20.0 + 5.0  # 이전 확인 시간을 두 번 세지 않음
+
+
+# --- T-246: 놓친 게임시스템 다시 묻기(glean), 개념이 나온 줄 단서(lines) ---
+
+def test_combo_key_glean_lines_suffix():
+    assert ab.combo_key("m", False, steps="two", tag_prompt="v2", step1_tags="verify-all", verify_prompt="v2",
+                        glean=True, lines=True) == "m think=off steps=two tag=v2 glean=on lines=on s1=verify-all vp=v2"
+    assert ab.combo_key("m", False, steps="two", tag_prompt="v2", step1_tags="verify-all", verify_prompt="v2") == \
+        "m think=off steps=two tag=v2 s1=verify-all vp=v2"
+
+
+_DG_TEXT = "데일리 기프트 개편\n■ 데일리 기프트의 완료 보상이 변경됩니다.\n- 출석 21일차가 쌓이면 메이플 실버 주화 5개\n퀵패스 추가"
+_DG_GLEAN = json.dumps({"systems": [{"name": "데일리 기프트", "evidence": "출석 21일차가 쌓이면 메이플 실버 주화 5개"},
+                                    {"name": "지어낸 시스템", "evidence": "퀵패스 추가"}]}, ensure_ascii=False)
+
+
+def test_run_two_glean_asks_added_system_and_apply_steps_counts_it(vocab, graph):
+    async def chat(text):
+        raise AssertionError("1단계를 다시 불렀어요")
+
+    asked, gleaned = [], []
+
+    async def glean_chat(user):
+        gleaned.append(user)
+        return {"message": {"content": _DG_GLEAN}}
+
+    async def tag_chat(user):
+        asked.append(user)
+        return {"message": {"content": json.dumps({"tags": [{"label": "꾸준한 누적 성장", "confidence": 0.9,
+                "evidence": "출석 21일차가 쌓이면", "subject": "데일리 기프트"}]}, ensure_ascii=False)}}
+
+    prev = {"entitiesRaw": [{"name": "퀵패스", "type": "게임시스템"}], "relationshipsRaw": [], "content": "{}",
+            "step1Seconds": 100.0}
+    cache = {"퀵패스": {"entity": "퀵패스", "content": '{"tags": []}', "seconds": 3.0}}
+    r = ab.run_two(chat, tag_chat, _DG_TEXT, vocab, step1=prev, step2_cache=cache, glean_chat=glean_chat)
+    assert len(gleaned) == 1 and "[이미 뽑은 개념]\n퀵패스" in gleaned[0] and r["glean"]["content"] == _DG_GLEAN
+    assert [c["entity"] for c in r["step2"]] == ["퀵패스", "데일리 기프트"] and len(asked) == 1  # 퀵패스는 이전 응답
+    row = {**r, "steps": "two", "tagPrompt": "v2", "prompt": "v1"}
+    ents, rels, info = ab.apply_steps(row, _DG_TEXT, vocab, graph)
+    assert info["links"] == [["데일리 기프트", "꾸준한 누적 성장"]]
+    assert ab.chunk_metrics(_DG_TEXT, ents, rels, vocab)["gameSystems"] == 2
+    ents, _, _ = ab.apply_steps({k: v for k, v in row.items() if k != "glean"}, _DG_TEXT, vocab, graph)
+    assert "데일리 기프트" not in [e.get("name") for e in ents]
+    bad = ab.apply_steps({**row, "glean": {"content": "JSON 아님"}}, _DG_TEXT, vocab, graph)
+    assert "데일리 기프트" not in [e.get("name") for e in bad[0]]
+
+
+def test_run_two_name_lines_adds_hint(vocab):
+    async def chat(text):
+        raise AssertionError("1단계를 다시 불렀어요")
+
+    asked = []
+
+    async def tag_chat(user):
+        asked.append(user)
+        return {"message": {"content": '{"tags": []}'}}
+
+    prev = {"entitiesRaw": [{"name": "퀵패스", "type": "게임시스템"}], "relationshipsRaw": [], "content": "{}"}
+    off = ab.run_two(chat, tag_chat, _DG_TEXT, vocab, step1=prev)
+    on = ab.run_two(chat, tag_chat, _DG_TEXT, vocab, step1=prev, lines=True)
+    assert "[개념이 나온 줄]" not in asked[0] and asked[1].endswith("퀵패스 추가")
+    assert "nameLines" not in off and on["nameLines"] is True
+
+
+def test_run_ab_glean_reuses_step1_and_step2(tmp_path, monkeypatch, vocab, graph):
+    """glean --reuse-step1: glean 끔 줄의 1단계 원본·2단계 응답을 다시 쓰고, 다시 묻기와 새 개념 2단계·확인만 부른다."""
+    old = {"combo": "m think=off steps=two tag=v2 s1=verify-all vp=v2", "model": "m", "think": False, "prompt": "v1",
+           "steps": "two", "chunk": "c1", "tagPrompt": "v2", "tagTypes": "system", "step1Tags": "verify-all",
+           "verifyPrompt": "v2", "entitiesRaw": [{"name": "퀵패스", "type": "게임시스템"}], "relationshipsRaw": [],
+           "content": "{}", "step1Seconds": 10.0, "step2Seconds": 5.0, "seconds": 15.0,
+           "step2": [{"entity": "퀵패스", "content": '{"tags": []}', "seconds": 5.0}], "step1Verify": [], "step2Verify": []}
+    (tmp_path / "rows.jsonl").write_text(json.dumps(old, ensure_ascii=False) + "\n", encoding="utf-8")
+    fixture = tmp_path / "fx.json"
+    fixture.write_text(json.dumps({"chunks": [{"id": "c1", "text": _DG_TEXT}]}, ensure_ascii=False), encoding="utf-8")
+    calls = {"step1": 0, "glean": 0, "tag": [], "verify": 0}
+
+    def fake_chat(base, model, system, think):
+        async def chat(user):
+            if system.startswith("[빠진 게임시스템]"):
+                calls["glean"] += 1
+                return {"message": {"content": _DG_GLEAN}}
+            if system.startswith("[태그 연결]"):
+                calls["tag"].append(user)
+                return {"message": {"content": json.dumps({"tags": [{"label": "꾸준한 누적 성장", "confidence": 0.9,
+                        "evidence": "출석 21일차가 쌓이면", "subject": "데일리 기프트"}]}, ensure_ascii=False)}}
+            if "[태그 확인]" in system:
+                calls["verify"] += 1
+                return {"message": {"content": '{"evidence": "출석 21일차가 쌓이면", "subject": "데일리 기프트", "ok": true, "confidence": 0.9}'}}
+            if not user.startswith("메소는"):  # 데우기 말고 1단계
+                calls["step1"] += 1
+            return {"message": {"content": '{"entities": [], "relationships": []}'}}
+        return chat
+
+    import app.extract_worker as worker
+    monkeypatch.setattr(worker, "make_ollama_chat", fake_chat)
+    monkeypatch.setattr(ab, "unload", lambda *a, **k: None)
+    monkeypatch.setattr(ab, "MemorySampler", _NoSampler)
+    ab.run_ab(["m"], [False], 1, tmp_path, base="http://fake", steps=["two"], tag_prompt="v2", reuse_step1=True,
+              step1_tags="verify-all", fixture=fixture, verify_prompt="v2", glean=True)
+    new = [json.loads(l) for l in (tmp_path / "rows.jsonl").read_text(encoding="utf-8").splitlines()][-1]
+    assert new["combo"] == "m think=off steps=two tag=v2 glean=on s1=verify-all vp=v2"
+    assert calls["step1"] == 0 and calls["glean"] == 1 and calls["verify"] == 1
+    assert len(calls["tag"]) == 1 and "[개념] 데일리 기프트" in calls["tag"][0]
+    ents, rels, info = ab.apply_steps(new, _DG_TEXT, vocab, graph)
+    assert info["links"] == [["데일리 기프트", "꾸준한 누적 성장"]]

@@ -17,6 +17,11 @@ export const OVERLAP_WARN = 0.5; // 사실 2그램 중 페이지에 있는 비�
 const ALIAS_MAX = 20;
 // 출처 페이지 글(베낌·겹침 검사용, 메모리에만) 최대 글자 수. 나무위키 문서는 길어서 초안용 MAX_TEXT(12,000)보다 넉넉히
 export const SOURCE_TEXT_MAX = 120000;
+// 출처 글이 이보다 짧으면(공백 뺀 글자) 본문을 못 읽은 것으로 본다. 본문이 스크립트로 그려지는 페이지(한국민족문화대백과,
+// 식품안전나라 모바일 글)는 200이어도 껍데기 수십 자만 와서 베낌·겹침 검사가 헛돈다(T-251).
+// 커뮤니티 출처는 실패(그 출처는 받침으로 안 침), 공식 출처는 확인만
+export const SOURCE_TEXT_MIN = 200;
+export const sourceTextChars = text => String(text || '').replace(/\s/g, '').length;
 
 export const REASONS = {
   idFormat: 'id는 영문 소문자로 시작하는 소문자·숫자·밑줄 2~40자여야 해요.',
@@ -37,7 +42,9 @@ export const REASONS = {
   tooManyTags: `태그는 ${PAGE_DRAFT_LIMITS.tags}개까지라 뒤를 뺐어요.`,
   source: '출처 주소가 허용 목록 밖이거나 https가 아니에요.',
   sourceStatus: '출처 주소가 200으로 응답하지 않아요.',
+  sourceBlocked: '출처 사이트가 자동 요청을 막았어요(403). 읽지 못한 출처는 근거로 쓸 수 없어요(ADR 0016, 우회 금지).',
   sourceRedirect: '출처 주소가 허용 목록 밖으로 넘어가요.',
+  sourceTextThin: `출처 글이 ${SOURCE_TEXT_MIN}자 미만이라 본문을 못 읽었을 수 있어요(스크립트로 그리는 페이지). 커뮤니티 출처면 받침으로 치지 않아 실패, 공식이면 직접 봐 주세요(T-251).`,
   // 커뮤니티 출처(D-8, ADR 0016)
   communityUncorroborated: '커뮤니티 출처만 있고 교차 확인이 안 돼요(공식 출처 1개 이상 또는 서로 다른 커뮤니티 2곳, ADR 0016).',
   communityUnprobed: '커뮤니티 출처는 페이지를 가져와 베낌 검사를 해야 해요(--no-probe로는 통과 못 해요).',
@@ -59,6 +66,7 @@ export const REASONS = {
   // 태그 적합성(T-197, tag-fit.mjs)
   tagFitDropped: '사실이 태그 구조를 드러내지 않아(LLM no) 그 태그를 뺐어요.',
   tagFitNone: '사실이 드러내는 태그가 하나도 없어요(LLM 태그 적합성 모두 no).',
+  tagFitSplit: '태그 적합성이 제공자마다 달라요(한쪽만 yes). 태그는 남겼으니 메인이 판정해 주세요.',
   tagFitPending: '태그 적합성 검사를 아직 못 했어요(호출 상한·오류, 다시 돌리면 캐시로 이어 가요).',
   // 근접 중복·태그 밀도(T-197, ADR 0015 제안 2·3, near-dup.mjs)
   nearDup: '기존 노드(또는 앞선 후보)와 기존 노드끼리 가장 가까운 쌍보다 더 가까워요(근접 중복).',
@@ -119,7 +127,8 @@ export function sourceProber(fetcher, cfg) {
     if (!memo.has(url)) {
       memo.set(url, (async () => {
         const r = await fetcher.get(url);
-        if (!r.ok) return { ok: false, reason: 'sourceStatus', status: r.status, blocked: r.blocked };
+        // 403 = 사이트가 자동 요청을 막음(2026-12 나무위키 Cloudflare 차단, T-248). 읽지 못한 출처라 실패는 그대로, 사유만 따로
+        if (!r.ok) return { ok: false, reason: r.status === 403 ? 'sourceBlocked' : 'sourceStatus', status: r.status, blocked: r.blocked };
         if (r.redirected && !sourceClass(r.url, cfg)) return { ok: false, reason: 'sourceRedirect', status: r.status };
         let text = '';
         try { text = htmlToText(r.html || '', { ...contentMarkers(cfg, r.url || url), max: SOURCE_TEXT_MAX }); } catch { text = ''; }
@@ -211,8 +220,14 @@ export async function checkCandidate(c, ctx) {
       for (const [i, u] of sources.entries()) {
         const r = await probe(u);
         if (!r.ok) { fails.add(r.reason); notes.push(`출처 응답: ${r.status}${r.blocked ? ' (robots)' : ''}`); continue; }
-        if (r.text) sourceChecks.push({ url: u, kind: classes[i].kind, ...sourceTextSignals(facts, r.text) });
+        const chars = sourceTextChars(r.text), thin = chars < SOURCE_TEXT_MIN;
+        if (thin) {
+          (classes[i].kind === 'community' ? fails : warns).add('sourceTextThin');
+          notes.push(`출처 글이 짧음: ${u} ${chars}자(${SOURCE_TEXT_MIN}자 미만)`);
+        }
+        sourceChecks.push({ url: u, kind: classes[i].kind, chars, thin, ...sourceTextSignals(facts, r.text) });
       }
+      if (fails.has('sourceTextThin')) warns.delete('sourceTextThin'); // 실패면 확인으로 또 적지 않는다
       const run = Math.max(0, ...sourceChecks.map(x => x.copiedRun));
       if (run >= COPY_FAIL) fails.add('copiedSourceHeavy');
       else if (run >= COPY_WARN) warns.add('copiedSource');
@@ -321,11 +336,14 @@ export function renderSheet({ interest, batch, results, pages, generatedAt, near
   for (const r of results) {
     lines.push(`### ${mark[r.status]} · ${r.node.id} · ${r.node.label}`, '');
     lines.push(`- 출처: ${r.source}${r.pageTitle ? ` (${esc(r.pageTitle)})` : ''}${r.node.sourceKind === 'community' ? ' · 출처 종류 community(교차 확인 대상)' : ''}`);
-    for (const x of r.sourceChecks || []) lines.push(`- 출처 확인(${x.kind === 'community' ? '커뮤니티' : '공식'}): ${x.url} (최장 복사 ${x.copiedRun}자, 겹침 ${x.overlap})`);
+    for (const x of r.sourceChecks || []) lines.push(`- 출처 확인(${x.kind === 'community' ? '커뮤니티' : '공식'}): ${x.url} (최장 복사 ${x.copiedRun}자, 겹침 ${x.overlap}${x.chars !== undefined ? `, 글 ${x.chars}자${x.thin ? ', 얇음' : ''}` : ''})`);
     if (r.node.aliases?.length) lines.push(`- 별칭(검토): ${r.node.aliases.join(', ')}`);
     lines.push(`- 태그: ${r.node.tags.join(', ') || '(없음)'}`);
     if (r.nearDup) lines.push(`- 근접 중복: 가장 가까운 ${r.nearDup.best.id} ${r.nearDup.best.score} (바닥 ${r.nearDup.floor.score}, ${r.nearDup.embedderId})${r.nearDup.reusedFrom ? ` · 같은 사실: ${r.nearDup.reusedFrom.join(', ')}` : ''}`);
-    if (r.tagFit?.status === 'done') for (const v of r.tagFit.verdicts) lines.push(`- 태그 적합성 ${v.id}: ${v.verdict === 'yes' ? 'yes' : v.verdict === 'no' ? 'no(뺌)' : '답 없음'}${v.reason ? ` — ${esc(v.reason)}` : ''}`);
+    if (r.tagFit?.status === 'done') {
+      for (const v of r.tagFit.verdicts) lines.push(`- 태그 적합성 ${v.id}: ${{ yes: 'yes', no: 'no(뺌)', split: '갈림(남김, 메인 판정)' }[v.verdict] || '답 없음'}${v.reason ? ` — ${esc(v.reason)}` : ''}`);
+      if (r.tagFit.note) lines.push(`- 태그 적합성 메모: ${esc(r.tagFit.note)}`);
+    }
     else if (r.tagFit?.status === 'pending') lines.push(`- 태그 적합성: 못 함(${r.tagFit.note || ''})`);
     if (r.familiar?.status === 'done') lines.push(`- 익숙함: ${r.familiar.familiar}${r.familiar.named === 'yes' ? ' · 가게·인물 이름 있음' : ''}${r.familiar.reason ? ` — ${esc(r.familiar.reason)}` : ''}`);
     else if (r.familiar?.status === 'pending') lines.push(`- 익숙함: 못 함(${r.familiar.note || ''})`);
