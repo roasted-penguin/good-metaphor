@@ -1,0 +1,70 @@
+{
+ "interest": "restaurant",
+ "results": [
+  {
+   "status": "warn",
+   "node": {
+    "id": "summer_menu",
+    "label": "여름에만 파는 메뉴",
+    "facts": [
+     "콩국수 같은 메뉴는 해마다 더운 여름 철에만 차림표에 올라오고, 날이 선선해지면 다시 내려간다.",
+     "그 철을 놓치면 같은 가게에서도 다음 여름이 돌아올 때까지 그 메뉴를 먹을 수 없다.",
+     "철이 돌아와 메뉴가 다시 나오면, 그때를 기다린 손님들이 반가워하며 찾아온다."
+    ],
+    "tags": [
+     "seasonal_window"
+    ],
+    "sources": [
+     "https://ko.wikipedia.org/wiki/콩국수",
+     "https://brunch.co.kr/@inlog/27",
+     "https://brunch.co.kr/@bmt1023/426"
+    ],
+    "sourceKind": "community"
+   },
+   "edges": []
+  },
+  {
+   "status": "warn",
+   "node": {
+    "id": "stamp_coupon",
+    "label": "쿠폰 도장",
+    "facts": [
+     "가게는 한 번 사 먹을 때마다 쿠폰에 도장을 하나씩 찍어 주고, 정한 개수를 다 채우면 음식을 공짜로 주거나 값을 깎아 준다.",
+     "한 번 방문에 찍어 주는 도장은 정한 만큼뿐이라, 한꺼번에 몰아서 칸을 채울 수 없다.",
+     "그래서 혜택을 받으려면 여러 번 꾸준히 그 가게를 다시 찾아야 한다."
+    ],
+    "tags": [
+     "daily_accumulation"
+    ],
+    "sources": [
+     "https://ko.wikipedia.org/wiki/거래_스탬프",
+     "https://mediahub.seoul.go.kr/archives/2014618"
+    ],
+    "sourceKind": "community"
+   },
+   "edges": []
+  },
+  {
+   "status": "warn",
+   "node": {
+    "id": "food_truck",
+    "label": "푸드트럭",
+    "facts": [
+     "푸드트럭은 아무 길가에 세워 두고 장사할 수 없고, 공원이나 축제장처럼 지자체가 정해 둔 자리에서만 문을 연다.",
+     "그 자리에서 장사하는 트럭은 모두 관청에 영업 신고를 해 둔 것이고, 신고하지 않은 트럭은 들어올 수 없다.",
+     "축제처럼 새 곳에서 팔 때도 그 자리를 따로 신고한다."
+    ],
+    "tags": [
+     "compliance_procedure"
+    ],
+    "sources": [
+     "https://ko.wikipedia.org/wiki/푸드_트럭",
+     "https://www.easylaw.go.kr/CSA/template/hwp/csm/1966/1-2-1-3/parsed/content.view.html",
+     "https://www.easylaw.go.kr/CSA/template/hwp/csm/1966/2-1-1-2/parsed/content.view.html"
+    ],
+    "sourceKind": "community"
+   },
+   "edges": []
+  }
+ ]
+}
