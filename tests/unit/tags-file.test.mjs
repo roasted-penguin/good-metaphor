@@ -66,9 +66,10 @@ test('nodeText 스냅숏: 분리 전과 바이트 단위로 같다 (벡터 캐�
   // T-227: ghost_park_charm(risk_reward_tradeoff)을 더해 전체 해시가 바뀐다(starforce·sol_erda는 그대로)
   // T-254: guild_castle_growth(shared_bonus·progression_gate)를 더해 전체 해시가 바뀐다(starforce·sol_erda는 그대로)
   // T-256: character_delete_wait(cooling_off)를 더해 전체 해시가 바뀐다(starforce·sol_erda는 그대로)
+  // T-257: 묶음 노드 6개(extreme_monster_parker·epic_dungeon_bonus_reward·treasure_box_grade_cap·blessing_rune·mvp_fee_timing·monster_park_first_clear)를 더해 전체 해시가 바뀐다(starforce·sol_erda는 그대로, 태그 수 그대로)
   assert.equal(sha1(text('starforce')), '5303d3c5de5c878933c1db407d87d32f8a07d9ba');
   assert.equal(sha1(text('sol_erda')), '7d32aa20155a45a6f7e367d6412601fdb8222384');
-  assert.equal(sha1(g.nodes.map(n => nodeText(n, tagMap)).join('\n')), 'cef74c3f135fd45b33f6c4594ecd2c8dd0d12eb1');
+  assert.equal(sha1(g.nodes.map(n => nodeText(n, tagMap)).join('\n')), 'f3eebc832a5dc83224247753721140deda31d80f');
   // mergeGraphs는 노드가 쓰는 태그만 남긴다. 메이플 노드는 T-171 새 태그를 쓰지 않고 T-176 brokerage_fee(trade_fee)만 써서 19개, T-227 ghost_park_charm이 risk_reward_tradeoff를 써서 20개, T-256 character_delete_wait가 cooling_off를 써서 21개(limited_attempts는 쓰는 노드 없음)
   assert.equal(g.tags.length, 21);
 });
