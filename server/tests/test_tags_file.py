@@ -19,6 +19,8 @@ TAG_ORDER = [
     "queue_rationing", "self_service", "time_window",
     # T-223
     "limited_attempts", "risk_reward_tradeoff", "cooling_off",
+    # T-263
+    "seasonal_window",
 ]
 PROV = {"sources": ["https://maplestory.nexon.com/News/Update/799"], "verifiedAt": "2026-10-11"}
 

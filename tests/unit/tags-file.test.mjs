@@ -24,7 +24,9 @@ const TAG_ORDER = [
   // T-223: 메이플 새 구조(아직 쓰는 노드 없음)
   'limited_attempts', 'risk_reward_tradeoff',
   // T-256: 되돌리기 어려운 결정의 유예·취소 구조
-  'cooling_off'
+  'cooling_off',
+  // T-263: 철마다 돌아오는 기간(식당 여름 메뉴)
+  'seasonal_window'
 ];
 const sha1 = s => createHash('sha1').update(s).digest('hex');
 
